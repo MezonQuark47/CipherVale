@@ -12,7 +12,8 @@ import { BOT_INDICES, GAME, gameAbi } from "./config.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
-const ORIGINS = (process.env.ALLOWED_ORIGINS ?? "*").split(",").map((o) => o.trim());
+// An empty value falls back to "*" instead of silently blocking every browser request.
+const ORIGINS = (process.env.ALLOWED_ORIGINS?.trim() || "*").split(",").map((o) => o.trim().replace(/\/$/, ""));
 const MIN_PLAYERS = 5;
 
 const busy = new Map<number, string>(); // bot index -> game id
