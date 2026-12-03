@@ -1,0 +1,311 @@
+// Ciphervale bot runner.
+//   npm run bots -- join <gameId> [--count 4]      seat bots in an existing lobby, then play
+//   npm run bots -- host [--count 5] [--fee 10]     a bot hosts a new game, bots fill it, then play
+//   npm run bots -- play <gameId>                   resume playing with bots already seated
+// Bots are ordinary players: each wallet only decrypts its own role/insights.
+
+import type { Hex } from "viem";
+import { parseEventLogs, parseUnits } from "viem";
+import { BotWallet, readGame, publicClient, type GameView } from "./bot.js";
+import { ABSTAIN, ORACLE, ROLE_NAMES, SHADE, absorbTalk, dayLine, dayVote, newMemory, nightTarget, type Memory } from "./brain.js";
+import { BOT_INDICES, GAME, TOKEN, gameAbi } from "./config.js";
+
+const Phase = { None: 0, Lobby: 1, Night: 2, NightReveal: 3, Day: 4, DayReveal: 5, FinalReveal: 6, Ended: 7, Cancelled: 8 };
+const PHASE_NAMES = Object.keys(Phase);
+const NO_SEAT = 255;
+const POLL_MS = 4000;
+
+const args = process.argv.slice(2);
+const flag = (name: string, def?: string) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 ? args[i + 1] : def;
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const log = (who: string, msg: string) => console.log(`${new Date().toISOString().slice(11, 19)} [${who}] ${msg}`);
+const short = (e: unknown) => String((e as Error)?.message ?? e).split("\n")[0].slice(0, 160);
+
+type Seated = { bot: BotWallet; seat: number; mem: Memory; spokeRound: number };
+
+async function main() {
+  const [cmd, idArg] = args;
+  const count = Number(flag("count", cmd === "host" ? "5" : "4"));
+  const bots = BOT_INDICES.slice(0, count).map((i) => new BotWallet(i, `bot${i}`));
+  let gameId: bigint;
+
+  if (cmd === "host") {
+    const fee = flag("fee") ? parseUnits(flag("fee")!, 6) : 0n;
+    const host = bots[0];
+    const receipt = await host.game("createGame", [8, Number(flag("night", "90")), Number(flag("day", "120")), fee ? TOKEN : "0x0000000000000000000000000000000000000000", fee]);
+    // Read the id from the receipt: a load-balanced RPC can still serve stale state right after mining.
+    const [created] = parseEventLogs({ abi: gameAbi, logs: receipt.logs, eventName: "GameCreated" }) as unknown as { args: { gameId: bigint } }[];
+    gameId = created.args.gameId;
+    log(host.label, `created game #${gameId}`);
+    if (fee) await joinAll(gameId, bots, fee);
+    else await joinAll(gameId, bots.slice(1), 0n);
+  } else if (cmd === "join" || cmd === "play") {
+    if (!idArg) throw new Error("game id required");
+    gameId = BigInt(idArg);
+    if (cmd === "join") {
+      const g = await readGame(gameId);
+      await joinAll(gameId, bots, g.entryFee);
+    }
+  } else {
+    console.log("usage: npm run bots -- <host|join|play> [gameId] [--count N] [--fee VALE] [--start]");
+    return;
+  }
+
+  await play(gameId, bots, cmd === "host" || args.includes("--start"));
+}
+
+async function joinAll(gameId: bigint, bots: BotWallet[], fee: bigint) {
+  await Promise.all(
+    bots.map(async (b) => {
+      const seat = await seatOf(gameId, b);
+      if (seat !== NO_SEAT) return log(b.label, `already in seat ${seat + 1}`);
+      if (fee > 0n) {
+        await b.faucet().catch((e) => log(b.label, `faucet skipped: ${short(e)}`));
+        await b.payJoin(gameId, fee);
+      } else {
+        await b.game("join", [gameId]);
+      }
+      log(b.label, `joined game #${gameId}`);
+    }),
+  );
+}
+
+async function seatOf(gameId: bigint, b: BotWallet) {
+  return Number(
+    await publicClient.readContract({ address: GAME, abi: gameAbi, functionName: "seatOf", args: [gameId, b.address] }),
+  );
+}
+
+async function play(gameId: bigint, bots: BotWallet[], autoStart: boolean) {
+  const seated: Seated[] = [];
+  // Load-balanced RPCs can serve stale state, so seats are re-discovered every tick until all bots are found.
+  const discover = async () => {
+    for (const bot of bots) {
+      if (seated.some((s) => s.bot === bot)) continue;
+      const seat = await seatOf(gameId, bot).catch(() => NO_SEAT);
+      if (seat === NO_SEAT) continue;
+      seated.push({ bot, seat, mem: newMemory(), spokeRound: 0 });
+      log("runner", `${bot.label} plays seat ${seat + 1}`);
+    }
+  };
+  await discover();
+  log("runner", `playing game #${gameId}`);
+
+  let lastPhaseKey = "";
+  let talkFromBlock = await publicClient.getBlockNumber();
+  const busy = new Set<string>();
+  const done = new Set<string>();
+  let maxProgress = 0;
+
+  for (;;) {
+    let g: GameView;
+    try {
+      if (seated.length < bots.length) await discover();
+      if (!seated.length) {
+        await sleep(POLL_MS);
+        continue;
+      }
+      g = await readGame(gameId);
+    } catch (e) {
+      log("runner", `read failed: ${short(e)}`);
+      await sleep(POLL_MS);
+      continue;
+    }
+    // Skip ticks where a lagging RPC node returns an older game state than one we already saw.
+    const progress = g.round * 10 + g.phase;
+    if (progress < maxProgress) {
+      await sleep(POLL_MS);
+      continue;
+    }
+    maxProgress = progress;
+    const key = `${g.phase}:${g.round}`;
+    if (key !== lastPhaseKey) {
+      lastPhaseKey = key;
+      log("game", `phase ${PHASE_NAMES[g.phase]} round ${g.round} alive ${aliveSeats(g).map((s) => s + 1).join(",")}`);
+    }
+    if (g.phase === Phase.Cancelled) return log("game", "cancelled");
+    if (g.phase === Phase.Ended) {
+      await claimAll(gameId, g, seated);
+      return log("game", `ended, winner: ${g.winner === 1 ? "Village" : "Shades"}`);
+    }
+
+    // Each action runs at most once per phase (stale RPC reads must not trigger duplicate transactions).
+    const run = (tag: string, fn: () => Promise<unknown>) => {
+      const key = `${tag}@${g.phase}:${g.round}`;
+      if (busy.has(tag) || done.has(key)) return;
+      busy.add(tag);
+      fn()
+        .then(() => done.add(key))
+        .catch((e) => log(tag, short(e)))
+        .finally(() => busy.delete(tag));
+    };
+
+    // Lobby: the host bot starts once the table is full enough.
+    if (g.phase === Phase.Lobby) {
+      const host = seated.find((s) => s.bot.address.toLowerCase() === g.host.toLowerCase());
+      const min = Number(flag("min", "5"));
+      if (autoStart && host && g.playerCount >= min) run("start", async () => {
+        await host.bot.game("startGame", [gameId]);
+        log(host.bot.label, "started the game, roles dealt by FHE randomness");
+      });
+    }
+
+    // Learn private info once roles exist.
+    if (g.phase >= Phase.Night) {
+      for (const s of seated) {
+        if (s.mem.role < 0) run(`learn-${s.seat}`, () => learnRole(gameId, s));
+      }
+    }
+
+    const nextTalk = await readTalk(gameId, seated, talkFromBlock);
+    if (nextTalk > talkFromBlock) talkFromBlock = nextTalk;
+
+    const alive = aliveSeats(g);
+    const now = BigInt(Math.floor(Date.now() / 1000));
+    const phaseOver = g.actedMask === g.aliveMask || now >= g.deadline;
+    const keeper = seated.find((s) => alive.includes(s.seat)) ?? seated[0];
+
+    if (g.phase === Phase.Night) {
+      for (const s of seated) {
+        if (!alive.includes(s.seat) || s.mem.role < 0 || g.actedMask & (1 << s.seat)) continue;
+        run(`night-${s.seat}`, async () => {
+          const target = nightTarget(s.mem, s.seat, alive, gameId, g.round);
+          const { handle, inputProof } = await s.bot.encryptSeat(target);
+          await s.bot.game("submitNightAction", [gameId, handle, inputProof]);
+          if (s.mem.role === ORACLE) s.mem.lastInspect = { round: g.round, seat: target };
+          log(s.bot.label, `night action sent (encrypted)`);
+        });
+      }
+      if (phaseOver) run("close", () => keeper.bot.game("closeNight", [gameId]));
+    }
+
+    if (g.phase === Phase.Day) {
+      for (const s of seated) {
+        if (!alive.includes(s.seat) || s.mem.role < 0) continue;
+        if (s.spokeRound !== g.round) {
+          s.spokeRound = g.round;
+          const victim = g.lastVictim === NO_SEAT ? null : g.lastVictim;
+          run(`say-${s.seat}`, async () => {
+            await sleep(1000 + Math.random() * 6000);
+            await s.bot.game("say", [gameId, dayLine(s.mem, s.seat, alive, victim, gameId, g.round, g.shadeCount - g.deadShades)]);
+          });
+        }
+        if (g.actedMask & (1 << s.seat)) continue;
+        // Give humans time to talk before bots vote.
+        const elapsed = Number(g.daySeconds) - Number(g.deadline - now);
+        if (elapsed < Math.min(45, g.daySeconds / 2)) continue;
+        run(`vote-${s.seat}`, async () => {
+          const target = dayVote(s.mem, s.seat, alive, gameId, g.round, g.shadeCount - g.deadShades);
+          const { handle, inputProof } = await s.bot.encryptSeat(target);
+          await s.bot.game("submitDayVote", [gameId, handle, inputProof]);
+          log(s.bot.label, `secret ballot cast${target === ABSTAIN ? " (abstain)" : ""}`);
+        });
+      }
+      if (phaseOver) run("close", () => keeper.bot.game("closeDay", [gameId]));
+    }
+
+    if (g.phase === Phase.NightReveal || g.phase === Phase.DayReveal || g.phase === Phase.FinalReveal) {
+      run("reveal", () => reveal(gameId, g, keeper.bot));
+    }
+
+    // Oracle reads its insight after the night resolves.
+    if (g.phase === Phase.Day) {
+      for (const s of seated) {
+        const li = s.mem.lastInspect;
+        if (s.mem.role !== ORACLE || !li || s.mem.inspected.has(li.seat)) continue;
+        run(`insight-${s.seat}`, async () => {
+          const h = (await publicClient.readContract({
+            address: GAME,
+            abi: gameAbi,
+            functionName: "insightHandle",
+            args: [gameId, li.round, s.seat],
+          })) as Hex;
+          const v = (await s.bot.decrypt([h]))[h];
+          s.mem.inspected.set(li.seat, v === true || v === 1n);
+          log(s.bot.label, `(private) inspected seat ${li.seat + 1}: ${v ? "SHADE" : "not a Shade"}`);
+        });
+      }
+    }
+
+    await sleep(POLL_MS);
+  }
+}
+
+async function learnRole(gameId: bigint, s: Seated) {
+  const read = (fn: string) =>
+    publicClient.readContract({ address: GAME, abi: gameAbi, functionName: fn, args: [gameId, s.seat] }) as Promise<Hex>;
+  const [roleH, maskH] = await Promise.all([read("roleHandle"), read("shadeMaskHandle")]);
+  const out = await s.bot.decrypt([roleH, maskH]);
+  s.mem.role = Number(out[roleH]);
+  s.mem.shadeMask = Number(out[maskH] ?? 0);
+  log(s.bot.label, `(private) my role is ${ROLE_NAMES[s.mem.role]}${s.mem.role === SHADE ? `, Shade mask ${s.mem.shadeMask.toString(2)}` : ""}`);
+}
+
+async function reveal(gameId: bigint, g: GameView, bot: BotWallet) {
+  const handles = (await publicClient.readContract({
+    address: GAME,
+    abi: gameAbi,
+    functionName: "getPendingHandles",
+    args: [gameId],
+  })) as Hex[];
+  if (!handles.length) return;
+  const r = await bot.publicDecrypt(handles);
+  const fn = g.phase === Phase.NightReveal ? "resolveNight" : g.phase === Phase.DayReveal ? "resolveDay" : "finalizeGame";
+  await bot.game(fn, [gameId, r.abiEncodedClearValues, r.decryptionProof]);
+  log(bot.label, `${fn}: KMS-signed result verified onchain`);
+}
+
+async function readTalk(gameId: bigint, seated: Seated[], fromBlock: bigint) {
+  try {
+    const to = await publicClient.getBlockNumber();
+    if (to < fromBlock) return fromBlock;
+    const logs = await publicClient.getContractEvents({
+      address: GAME,
+      abi: gameAbi,
+      eventName: "Said",
+      args: { gameId },
+      fromBlock,
+      toBlock: to,
+    });
+    for (const l of logs) {
+      const { seat, text } = (l as unknown as { args: { seat: number; text: string } }).args;
+      log(`seat${Number(seat) + 1}`, `says: ${text}`);
+      for (const s of seated) if (s.seat !== Number(seat)) absorbTalk(s.mem, Number(seat), text);
+    }
+    return to + 1n;
+  } catch {
+    return fromBlock;
+  }
+}
+
+async function claimAll(gameId: bigint, g: GameView, seated: Seated[]) {
+  if (g.entryFee === 0n) return;
+  const roles = (await publicClient.readContract({
+    address: GAME,
+    abi: gameAbi,
+    functionName: "getRevealedRoles",
+    args: [gameId],
+  })) as number[];
+  for (const s of seated) {
+    const team = Number(roles[s.seat]) === SHADE ? 2 : 1;
+    if (team !== g.winner) continue;
+    await s.bot.game("claim", [gameId]).then(
+      () => log(s.bot.label, "claimed share of the pot"),
+      (e) => log(s.bot.label, `claim: ${short(e)}`),
+    );
+  }
+}
+
+function aliveSeats(g: GameView) {
+  const out: number[] = [];
+  for (let s = 0; s < g.playerCount; s++) if (g.aliveMask & (1 << s)) out.push(s);
+  return out;
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

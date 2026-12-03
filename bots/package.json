@@ -1,0 +1,22 @@
+{
+  "name": "ciphervale-bots",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Bot players for Ciphervale. Each bot is an ordinary player wallet that only sees its own encrypted data.",
+  "type": "module",
+  "scripts": {
+    "bots": "tsx src/index.ts",
+    "fund": "tsx src/fund.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@zama-fhe/sdk": "^3.9.1",
+    "dotenv": "^16.6.1",
+    "viem": "^2.58.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,19 @@
+node_modules/
+.env
+.env.*
+!.env.example
+artifacts/
+cache/
+typechain-types/
+coverage/
+dist/
+build/
+.next/
+out/
+*.log
+.DS_Store
+
+# local assistant notes
+CLAUDE.md
+docs/IDEAS.md
+docs/SUBMISSION.md

@@ -1,0 +1,46 @@
+# Confidentiality design
+
+Every encrypted value in `Ciphervale.sol`, who can decrypt it, and why the game breaks if it
+were public.
+
+| State | Type | Who can decrypt | If it were public |
+|---|---|---|---|
+| `_role[seat]` | `euint8` | only that seat's player (until the final unmasking) | Everyone would know the Shades; the game has no game |
+| `_isShade[seat]` | `ebool` | nobody (contract only) | Same as roles |
+| `_shadeMask[seat]` | `euint8` | only that seat's player; non-zero only for Shades | The killer team would be public |
+| Night target (input) | `externalEuint8` | nobody | Shade victims, Warden shields and Oracle inspections reveal roles |
+| `_tally[seat]` (night) | `euint8` | nobody | Shade vote counts reveal who the Shades targeted |
+| `_guarded[seat]` | `ebool` | nobody | Shades would avoid the shielded seat and learn who the Warden is |
+| `_insight[round][seat]` | `ebool` | only that seat; true only for the Oracle that saw a Shade | Shades would know they were found |
+| Day ballot (input) + `_tally` (day) | `euint8` | nobody | Bandwagoning, retaliation, and Shades steering visible votes |
+| `_paid[seat]` | `ebool` | nobody | Leaks whether a player's balance covered the fee |
+| `_pot`, `_share`, VALE balances | `euint64` | balances: owner only | Exposes players' bankrolls |
+
+## What is decrypted, and when
+
+Only phase outcomes are made publicly decryptable:
+
+- after a night: the victim seat (or "nobody") and the victim's role;
+- after a vote: the banished seat (or "nobody") and their role;
+- after the game: every role, for the audit.
+
+A protected kill and "no Shade voted" both decrypt to the same "nobody", so the Warden's success
+is not revealed.
+
+## Hiding roles in transaction patterns
+
+FHE hides values, but transactions are still public. Ciphervale removes the metadata leak:
+
+- **Every** living player must submit one night action, with the same function, the same calldata
+  shape and the same onchain work. Villagers' decoys are discarded homomorphically.
+- Oracle insights exist for every player (encrypted `false` for non-Oracles), so storage writes
+  look identical.
+- Day ballots allow an encrypted abstain, so abstaining is indistinguishable from voting.
+
+## Access control rules
+
+- After every write: `FHE.allowThis` (the contract keeps using the value) and `FHE.allow` only for
+  the player who owns it.
+- `FHE.makePubliclyDecryptable` is called only on outcome handles and, at the end, on roles.
+- Tests assert that a player cannot decrypt another player's role or the Oracle's insight, and that
+  roles are not publicly decryptable during the game.
