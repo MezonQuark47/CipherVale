@@ -1086,6 +1086,57 @@ input:focus {
   grid-column: 1 / -1;
 }
 
+/* table talk */
+.talk-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.talk-head h3 {
+  margin: 0 0 0.6rem;
+}
+.talk-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+.talk-dot.on {
+  background: var(--moss);
+  box-shadow: 0 0 10px rgba(127, 165, 133, 0.8);
+}
+.talk-log {
+  max-height: 260px;
+  min-height: 90px;
+  overflow-y: auto;
+  padding: 0.6rem 0.75rem;
+  border-radius: 10px;
+  background: var(--night-2);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.talk-log p {
+  margin: 0;
+}
+.talk-line {
+  font-size: 0.95rem;
+  animation: lineIn 0.3s ease both;
+}
+.talk-line b {
+  font-family: var(--display);
+  font-weight: 400;
+  color: var(--ember-hot);
+  margin-right: 0.35rem;
+}
+.talk-line.is-me b {
+  color: var(--gold);
+}
+.talk .chat {
+  margin-top: 0.75rem;
+}
+
 /* unmasking */
 .unmask {
   margin-top: 2.5rem;

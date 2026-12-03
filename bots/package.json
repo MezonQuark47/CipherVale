@@ -12,6 +12,7 @@
   "dependencies": {
     "@zama-fhe/sdk": "^3.9.1",
     "dotenv": "^16.6.1",
+    "nostr-tools": "^2.26.1",
     "viem": "^2.58.8"
   },
   "devDependencies": {

@@ -23,6 +23,7 @@ import {
   type ChronicleEntry,
   type GameView,
 } from "../lib/game";
+import { useTableTalk } from "../lib/talk";
 import { WaxSeal } from "./Seal";
 
 type Secrets = { role: number | null; mask: number; visions: Record<number, { seat: number; shade: boolean | null }> };
@@ -90,6 +91,7 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
             onSealedVision={secrets.rememberInspect}
             revealed={revealed}
           />
+          <TableTalk game={game} me={me} />
         </aside>
       </div>
       {(game.phase === Phase.Ended || game.phase === Phase.FinalReveal) && (
@@ -546,7 +548,6 @@ function ActionPanel(props: {
           <p>Bot players are ordinary wallets that only see their own sealed role. From the repo:</p>
           <code className="mono">cd bots && npm run bots -- join {game.id.toString()} --count {Math.max(1, 5 - game.playerCount)}</code>
         </details>
-        <ChatBox game={game} me={me} />
         {status}
       </div>
     );
@@ -603,7 +604,6 @@ function ActionPanel(props: {
             {night ? "Bring the dawn" : "Close the vote"}
           </button>
         )}
-        {!night && <ChatBox game={game} me={me} />}
         {status}
       </div>
     );
@@ -671,26 +671,79 @@ function CopyLink() {
   );
 }
 
-function ChatBox({ game, me }: { game: GameView; me: number | null }) {
-  const tx = useGameTx();
+/** Who may speak right now: seated players in the lobby, the living by day, everyone once the game is over. */
+function canSpeak(game: GameView, me: number | null) {
+  if (me === null) return false;
+  if (game.phase === Phase.Lobby || game.phase >= Phase.FinalReveal) return true;
+  return game.phase === Phase.Day && isAlive(game, me);
+}
+
+/** Off-chain table talk (Nostr relays): instant and free, no wallet prompt. */
+function TableTalk({ game, me }: { game: GameView; me: number | null }) {
+  const { address } = useAccount();
+  const { messages, send, connected } = useTableTalk(game.id);
   const [text, setText] = useState("");
-  if (me === null || (game.phase === Phase.Day && !isAlive(game, me))) return null;
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = boxRef.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [messages.length]);
+
+  const speak = canSpeak(game, me);
+  const hint =
+    me === null
+      ? "Only seated players can speak."
+      : game.phase === Phase.Night || game.phase === Phase.NightReveal
+        ? "The village sleeps. Talk resumes at dawn."
+        : !isAlive(game, me)
+          ? "The dead keep their silence."
+          : "";
+
   return (
-    <form
-      className="chat"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (!text.trim()) return;
-        const ok = await tx.send("say", [game.id, text.trim().slice(0, 280)]);
-        if (ok) setText("");
-      }}
-    >
-      <input value={text} maxLength={280} placeholder="Speak to the table…" onChange={(e) => setText(e.target.value)} />
-      <button className="btn btn-ghost" disabled={tx.busy || !text.trim()}>
-        {tx.busy ? "…" : "Say"}
-      </button>
-      {tx.error && <p className="error">{tx.error}</p>}
-    </form>
+    <div className="card talk">
+      <div className="talk-head">
+        <h3>Table talk</h3>
+        <span className={`talk-dot ${connected ? "on" : ""}`} title={connected ? "Connected" : "Connecting…"} />
+      </div>
+      <div className="talk-log" ref={boxRef}>
+        {messages.length === 0 && <p className="dim">{connected ? "Nobody has spoken yet." : "Listening…"}</p>}
+        {messages.map((m) => (
+          <p key={m.id} className={`talk-line ${m.seat === me ? "is-me" : ""}`}>
+            <b>Seat {m.seat + 1}</b> {m.text}
+          </p>
+        ))}
+      </div>
+      {speak ? (
+        <form
+          className="chat"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const t = text.trim();
+            if (!t || me === null) return;
+            setSending(true);
+            setError(null);
+            try {
+              await send(me, address ?? "", t);
+              setText("");
+            } catch {
+              setError("Could not reach the chat relays. Try again.");
+            } finally {
+              setSending(false);
+            }
+          }}
+        >
+          <input value={text} maxLength={280} placeholder="Speak to the table…" onChange={(e) => setText(e.target.value)} />
+          <button className="btn btn-ghost" disabled={sending || !text.trim()}>
+            {sending ? "…" : "Say"}
+          </button>
+          {error && <p className="error">{error}</p>}
+        </form>
+      ) : (
+        hint && <p className="fine">{hint}</p>
+      )}
+    </div>
   );
 }
 

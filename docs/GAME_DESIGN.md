@@ -41,7 +41,7 @@ Player count 5–8. Shades: 1 for 5–6 players, 2 for 7–8. Always 1 Oracle an
    cancelled if protected) and the victim's role, marks only those two values publicly
    decryptable. Anyone fetches the KMS-signed cleartexts from the relayer and submits them;
    the contract checks them with `FHE.checkSignatures` and applies the death.
-5. **Day** — alive players talk (short onchain messages) and cast an **encrypted secret
+5. **Day** — alive players talk (off-chain table talk over Nostr relays: instant, no wallet prompt) and cast an **encrypted secret
    ballot**. Abstain is allowed. Nobody can see who voted for whom.
 6. **Day reveal** — the encrypted tally is reduced to "banished seat (or none on a tie) + role",
    publicly decrypted and verified exactly like the night.

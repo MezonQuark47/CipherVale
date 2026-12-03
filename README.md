@@ -23,7 +23,7 @@ Built on the Zama Protocol (FHEVM) · deployed on Sepolia.
 3. **Night** — every living player seals one target:
    - Shade: mark a victim · Warden: shield a player · Oracle: inspect a player · Villager: a decoy.
 4. **Dawn** — anyone unseals the verdict: who fell (unless shielded) and their role.
-5. **Day** — talk at the table, then cast a **secret ballot**. The most-voted player is banished
+5. **Day** — talk at the table (instant off-chain chat, no wallet prompt), then cast a **secret ballot**. The most-voted player is banished
    (ties banish nobody).
 6. The village wins when every Shade is gone; the Shades win when they match the living villagers.
 7. **Unmasking** — every role is decrypted and verified onchain. Winners split the encrypted pot.

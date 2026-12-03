@@ -9,6 +9,10 @@ import { parseEventLogs, parseUnits } from "viem";
 import { BotWallet, readGame, publicClient, type GameView } from "./bot.js";
 import { ABSTAIN, ORACLE, ROLE_NAMES, SHADE, absorbTalk, dayLine, dayVote, newMemory, nightTarget, type Memory } from "./brain.js";
 import { BOT_INDICES, GAME, TOKEN, gameAbi } from "./config.js";
+import { listen, speaker } from "./talk.js";
+
+// A relay that refuses connections can make nostr-tools throw outside any promise; keep playing.
+process.on("uncaughtException", (e) => console.error(`[talk] ${String((e as Error)?.message ?? e).slice(0, 120)}`));
 
 const Phase = { None: 0, Lobby: 1, Night: 2, NightReveal: 3, Day: 4, DayReveal: 5, FinalReveal: 6, Ended: 7, Cancelled: 8 };
 const PHASE_NAMES = Object.keys(Phase);
@@ -24,7 +28,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const log = (who: string, msg: string) => console.log(`${new Date().toISOString().slice(11, 19)} [${who}] ${msg}`);
 const short = (e: unknown) => String((e as Error)?.message ?? e).split("\n")[0].slice(0, 160);
 
-type Seated = { bot: BotWallet; seat: number; mem: Memory; spokeRound: number };
+type Seated = { bot: BotWallet; seat: number; mem: Memory; spokeRound: number; say: (seat: number, text: string) => Promise<void> };
 
 async function main() {
   const [cmd, idArg] = args;
@@ -87,7 +91,7 @@ async function play(gameId: bigint, bots: BotWallet[], autoStart: boolean) {
       if (seated.some((s) => s.bot === bot)) continue;
       const seat = await seatOf(gameId, bot).catch(() => NO_SEAT);
       if (seat === NO_SEAT) continue;
-      seated.push({ bot, seat, mem: newMemory(), spokeRound: 0 });
+      seated.push({ bot, seat, mem: newMemory(), spokeRound: 0, say: speaker(gameId, bot.address) });
       log("runner", `${bot.label} plays seat ${seat + 1}`);
     }
   };
@@ -95,7 +99,11 @@ async function play(gameId: bigint, bots: BotWallet[], autoStart: boolean) {
   log("runner", `playing game #${gameId}`);
 
   let lastPhaseKey = "";
-  let talkFromBlock = await publicClient.getBlockNumber();
+  // Off-chain table talk (Nostr): bots read it to build suspicion.
+  listen(gameId, ({ seat, text }) => {
+    log(`seat${seat + 1}`, `says: ${text}`);
+    for (const s of seated) if (s.seat !== seat) absorbTalk(s.mem, seat, text);
+  });
   const busy = new Set<string>();
   const done = new Set<string>();
   let maxProgress = 0;
@@ -160,8 +168,6 @@ async function play(gameId: bigint, bots: BotWallet[], autoStart: boolean) {
       }
     }
 
-    const nextTalk = await readTalk(gameId, seated, talkFromBlock);
-    if (nextTalk > talkFromBlock) talkFromBlock = nextTalk;
 
     const alive = aliveSeats(g);
     const now = BigInt(Math.floor(Date.now() / 1000));
@@ -190,7 +196,7 @@ async function play(gameId: bigint, bots: BotWallet[], autoStart: boolean) {
           const victim = g.lastVictim === NO_SEAT ? null : g.lastVictim;
           run(`say-${s.seat}`, async () => {
             await sleep(1000 + Math.random() * 6000);
-            await s.bot.game("say", [gameId, dayLine(s.mem, s.seat, alive, victim, gameId, g.round, g.shadeCount - g.deadShades)]);
+            await s.say(s.seat, dayLine(s.mem, s.seat, alive, victim, gameId, g.round, g.shadeCount - g.deadShades));
           });
         }
         if (g.actedMask & (1 << s.seat)) continue;
@@ -256,29 +262,6 @@ async function reveal(gameId: bigint, g: GameView, bot: BotWallet) {
   const fn = g.phase === Phase.NightReveal ? "resolveNight" : g.phase === Phase.DayReveal ? "resolveDay" : "finalizeGame";
   await bot.game(fn, [gameId, r.abiEncodedClearValues, r.decryptionProof]);
   log(bot.label, `${fn}: KMS-signed result verified onchain`);
-}
-
-async function readTalk(gameId: bigint, seated: Seated[], fromBlock: bigint) {
-  try {
-    const to = await publicClient.getBlockNumber();
-    if (to < fromBlock) return fromBlock;
-    const logs = await publicClient.getContractEvents({
-      address: GAME,
-      abi: gameAbi,
-      eventName: "Said",
-      args: { gameId },
-      fromBlock,
-      toBlock: to,
-    });
-    for (const l of logs) {
-      const { seat, text } = (l as unknown as { args: { seat: number; text: string } }).args;
-      log(`seat${Number(seat) + 1}`, `says: ${text}`);
-      for (const s of seated) if (s.seat !== Number(seat)) absorbTalk(s.mem, Number(seat), text);
-    }
-    return to + 1n;
-  } catch {
-    return fromBlock;
-  }
 }
 
 async function claimAll(gameId: bigint, g: GameView, seated: Seated[]) {
