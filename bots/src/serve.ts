@@ -3,14 +3,12 @@
 // POST /fill {"gameId": "12", "count": 3}   seats free bot wallets at an open table and plays them
 // GET  /health                              free bots and active tables
 // Bots are ordinary players: each wallet only decrypts its own role. Nothing here decides outcomes.
-import { spawn } from "node:child_process";
+// All tables are played in this one process, sharing a single FHE engine (see bot.ts).
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import { BotWallet, publicClient, readGame } from "./bot.js";
 import { BOT_INDICES, GAME, gameAbi } from "./config.js";
+import { joinAll, log, play, short } from "./runner.js";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 8787);
 // An empty value falls back to "*" instead of silently blocking every browser request.
 const ORIGINS = (process.env.ALLOWED_ORIGINS?.trim() || "*").split(",").map((o) => o.trim().replace(/\/$/, ""));
@@ -73,19 +71,20 @@ async function fill(gameIdRaw: unknown, countRaw: unknown) {
   chosen.forEach((i) => busy.set(i, id));
   tables.set(id, [...(tables.get(id) ?? []), ...chosen]);
 
-  const child = spawn(process.execPath, ["--import", "tsx", path.join(here, "index.ts"), "join", id, "--bots", chosen.join(",")], {
-    cwd: path.resolve(here, ".."),
-    stdio: "inherit",
-  });
+  // Play in this process: one shared FHE engine for every table keeps memory low on small servers.
+  const bots = chosen.map((i) => new BotWallet(i, `bot${i}`));
   const release = () => {
     chosen.forEach((i) => busy.delete(i));
     const rest = (tables.get(id) ?? []).filter((i) => !chosen.includes(i));
     if (rest.length) tables.set(id, rest);
     else tables.delete(id);
   };
-  child.on("exit", release);
-  // Never hold wallets forever, even if a table is abandoned.
-  setTimeout(() => child.kill(), 2 * 60 * 60 * 1000).unref();
+  (async () => {
+    await joinAll(gameId, bots, g.entryFee);
+    await play(gameId, bots, false, { until: Date.now() + 2 * 60 * 60 * 1000 });
+  })()
+    .catch((e) => log("serve", `table #${id}: ${short(e)}`))
+    .finally(release);
 
   console.log(`[serve] table #${id}: seating bots ${chosen.join(",")}`);
   return { status: 202, body: { seated: chosen.length, bots: chosen } };
@@ -96,7 +95,12 @@ createServer(async (req, res) => {
   if (req.method === "OPTIONS") return send(res, 204, {});
   try {
     if (req.method === "GET" && req.url?.startsWith("/health")) {
-      return send(res, 200, { ok: true, freeBots: BOT_INDICES.filter((i) => !busy.has(i)).length, tables: Object.fromEntries(tables) });
+      return send(res, 200, {
+        ok: true,
+        freeBots: BOT_INDICES.filter((i) => !busy.has(i)).length,
+        tables: Object.fromEntries(tables),
+        rssMB: Math.round(process.memoryUsage().rss / 1e6),
+      });
     }
     if (req.method === "POST" && req.url?.startsWith("/fill")) {
       const body = await readBody(req);
