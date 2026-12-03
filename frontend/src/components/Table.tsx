@@ -706,7 +706,7 @@ function FillWithBots({ game, onFilled }: { game: GameView; onFilled: () => void
         className="btn btn-ghost wide"
         disabled={state.busy}
         onClick={async () => {
-          setState({ busy: true, msg: "Waking the bot house… (a free server, this can take up to a minute)", err: null });
+          setState({ busy: true, msg: "Calling the bot house… bots usually sit down within 1–2 minutes.", err: null });
           try {
             const r = await fillWithBots(game.id, missing);
             setState({ busy: false, msg: `${r.seated} bot${r.seated === 1 ? "" : "s"} on the way. They appear as they sit down.`, err: null });
