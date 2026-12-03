@@ -140,7 +140,11 @@ export class BotWallet {
   async publicDecrypt(handles: Hex[], attempts = 8) {
     for (let i = 1; ; i++) {
       try {
-        return await this.sdk.decryption.decryptPublicValues(handles);
+        // A relayer request can hang without an answer; give each attempt a hard deadline.
+        return await Promise.race([
+          this.sdk.decryption.decryptPublicValues(handles),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error("public decryption timed out")), 45_000)),
+        ]);
       } catch (e) {
         if (i >= attempts) throw e;
         await new Promise((r) => setTimeout(r, 4000 * i));

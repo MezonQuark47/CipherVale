@@ -24,6 +24,9 @@ import {
   type GameView,
 } from "../lib/game";
 import { useTableTalk } from "../lib/talk";
+import { RoleEmblem, Villager, lookFor } from "./scene/Avatar";
+import { Moments, RoleReveal } from "./scene/Moments";
+import { Village } from "./scene/Village";
 import { WaxSeal } from "./Seal";
 
 type Secrets = { role: number | null; mask: number; visions: Record<number, { seat: number; shade: boolean | null }> };
@@ -35,6 +38,7 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
   const now = useNow();
   const [selected, setSelected] = useState<number | null>(null);
   const secrets = useSecrets(id, mySeat, game);
+  const talk = useTableTalk(id);
 
   useEffect(() => {
     setSelected(null);
@@ -60,17 +64,17 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
       <PhaseBanner game={game} now={now} />
       <div className="table-layout">
         <section className="circle-wrap">
-          <Circle
+          <Village
             game={game}
             players={players}
             revealed={revealed}
             me={me}
-            me_addr={address}
             secrets={secrets.state}
             selected={selected}
             onSelect={setSelected}
             now={now}
             selectable={canChoose(game, me, secrets.state.role)}
+            talk={talk.messages}
           />
         </section>
         <aside className="side">
@@ -91,9 +95,11 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
             onSealedVision={secrets.rememberInspect}
             revealed={revealed}
           />
-          <TableTalk game={game} me={me} />
+          <TableTalk game={game} me={me} talk={talk} />
         </aside>
       </div>
+      <Moments entries={chronicle.data ?? []} me={me} loaded={chronicle.isFetched} />
+      {me !== null && <RoleReveal storageKey={`cv:reveal:${GAME}:${id}:${address}`} role={secrets.state.role} />}
       {(game.phase === Phase.Ended || game.phase === Phase.FinalReveal) && (
         <Unmasking game={game} players={players} revealed={revealed} chronicle={chronicle.data ?? []} />
       )}
@@ -247,107 +253,6 @@ function PhaseBanner({ game, now }: { game: GameView; now: number }) {
   );
 }
 
-// ---------------------------------------------------------------------------------------------
-// The circle of seats
-// ---------------------------------------------------------------------------------------------
-
-function Circle(props: {
-  game: GameView;
-  players: Address[];
-  revealed: number[];
-  me: number | null;
-  me_addr?: Address;
-  secrets: Secrets;
-  selected: number | null;
-  onSelect: (s: number | null) => void;
-  now: number;
-  selectable: boolean;
-}) {
-  const { game, players, revealed, me, secrets, selected, onSelect, selectable, now } = props;
-  const n = Math.max(game.playerCount, game.phase === Phase.Lobby ? game.maxPlayers : game.playerCount);
-  const night = game.phase === Phase.Night || game.phase === Phase.NightReveal;
-  const total = game.phase === Phase.Night ? game.nightSeconds : game.phase === Phase.Day ? game.daySeconds : 0;
-  const frac = total ? Math.max(0, Math.min(1, (game.deadline - now) / total)) : 0;
-  const alive = aliveSeats(game);
-  const acted = alive.filter((s) => hasActed(game, s)).length;
-  const kinMask = secrets.role === 1 ? secrets.mask : 0;
-  const visions = new Map(Object.values(secrets.visions).filter((v) => v.shade !== null).map((v) => [v.seat, v.shade]));
-
-  return (
-    <div className={`circle ${night ? "is-night" : "is-day"}`}>
-      <div className="hearth">
-        <svg viewBox="0 0 120 120" className="hearth-ring">
-          <circle cx="60" cy="60" r="54" className="ring-bg" />
-          {total > 0 && <circle cx="60" cy="60" r="54" className="ring-fg" strokeDasharray={`${339 * frac} 339`} />}
-        </svg>
-        <div className="hearth-core">
-          <span className="hearth-glyph">{night ? "☾" : game.phase === Phase.Lobby ? "✦" : "☼"}</span>
-          {(game.phase === Phase.Night || game.phase === Phase.Day) && (
-            <span className="hearth-count">
-              {acted}/{alive.length} sealed
-            </span>
-          )}
-          {game.phase === Phase.Lobby && <span className="hearth-count">{game.playerCount} gathered</span>}
-        </div>
-        <div className="flames" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-        </div>
-      </div>
-
-      {[...Array(n).keys()].map((s) => {
-        const angle = (-90 + (360 / n) * s) * (Math.PI / 180);
-        const x = 50 + 41 * Math.cos(angle);
-        const y = 50 + 41 * Math.sin(angle);
-        const empty = s >= game.playerCount;
-        const dead = !empty && game.phase !== Phase.Lobby && !isAlive(game, s);
-        const role = revealed[s] !== undefined && revealed[s] !== NO_SEAT ? revealed[s] : null;
-        const isMe = s === me;
-        const canPick = selectable && !empty && !dead;
-        const vision = visions.get(s);
-        const classes = [
-          "seat",
-          empty && "is-empty",
-          dead && "is-dead",
-          isMe && "is-me",
-          selected === s && "is-selected",
-          canPick && "is-pickable",
-          kinMask & (1 << s) && !isMe && "is-kin",
-          !empty && !dead && (game.phase === Phase.Night || game.phase === Phase.Day) && hasActed(game, s) && "has-acted",
-        ]
-          .filter(Boolean)
-          .join(" ");
-        return (
-          <button
-            key={s}
-            className={classes}
-            style={{ left: `${x}%`, top: `${y}%`, animationDelay: `${s * 60}ms` }}
-            disabled={!canPick}
-            onClick={() => onSelect(selected === s ? null : s)}
-            title={empty ? "Empty seat" : players[s]}
-          >
-            <span className="seat-num">{s + 1}</span>
-            <span className="seat-name">{empty ? "empty" : isMe ? "You" : shortAddr(players[s])}</span>
-            {role !== null && (
-              <span className={`seat-role tone-${roleTone(role)}`}>
-                {ROLES[role].glyph} {ROLES[role].name}
-              </span>
-            )}
-            {kinMask & (1 << s) && !isMe ? <span className="seat-badge kin">kin</span> : null}
-            {vision !== undefined && role === null && (
-              <span className={`seat-badge ${vision ? "shade" : "clear"}`}>{vision ? "Shade" : "clear"}</span>
-            )}
-            {s === game.lastVictim && dead && <span className="seat-note">fell at night</span>}
-            {s === game.lastBanished && dead && <span className="seat-note">banished</span>}
-            <span className="candle" />
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 const roleTone = (r: number) => ["bone", "wax", "frost", "moss"][r] ?? "bone";
 
 // ---------------------------------------------------------------------------------------------
@@ -383,7 +288,9 @@ function SealPanel({ game, me, secrets, players }: { game: GameView; me: number;
   return (
     <div className={`card role-card tone-${roleTone(role)}`}>
       <div className="role-head">
-        <span className="role-glyph">{r.glyph}</span>
+        <span className="role-glyph">
+          <RoleEmblem role={role} size={54} />
+        </span>
         <div>
           <p className="eyebrow">You are</p>
           <h3 className="role-name">{r.name}</h3>
@@ -679,9 +586,9 @@ function canSpeak(game: GameView, me: number | null) {
 }
 
 /** Off-chain table talk (Nostr relays): instant and free, no wallet prompt. */
-function TableTalk({ game, me }: { game: GameView; me: number | null }) {
+function TableTalk({ game, me, talk }: { game: GameView; me: number | null; talk: ReturnType<typeof useTableTalk> }) {
   const { address } = useAccount();
-  const { messages, send, connected } = useTableTalk(game.id);
+  const { messages, send, connected } = talk;
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -762,7 +669,14 @@ function Unmasking({ game, players, revealed, chronicle }: { game: GameView; pla
           const known = r !== undefined && r !== NO_SEAT;
           return (
             <div key={p} className={`unmask-card ${known ? `tone-${roleTone(r)}` : ""}`} style={{ animationDelay: `${s * 90}ms` }}>
-              <span className="unmask-glyph">{known ? ROLES[r].glyph : "?"}</span>
+              <span className="unmask-figure">
+                <Villager look={lookFor(p)} lit={known && r !== 1} size={62} />
+                {known && (
+                  <span className="unmask-emblem">
+                    <RoleEmblem role={r} size={34} />
+                  </span>
+                )}
+              </span>
               <span className="unmask-role">{known ? ROLES[r].name : "sealed"}</span>
               <span className="mono dim">
                 seat {s + 1} · {shortAddr(p)}

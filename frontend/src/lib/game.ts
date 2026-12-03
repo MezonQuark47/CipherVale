@@ -373,7 +373,11 @@ export function useFhe() {
     async (handles: Hex[], attempts = 8) => {
       for (let i = 1; ; i++) {
         try {
-          return await sdk.decryption.decryptPublicValues(handles);
+          // A relayer request can hang without an answer; give each attempt a hard deadline.
+          return await Promise.race([
+            sdk.decryption.decryptPublicValues(handles),
+            new Promise<never>((_, reject) => setTimeout(() => reject(new Error("The verdict took too long. Retrying…")), 45_000)),
+          ]);
         } catch (e) {
           if (i >= attempts) throw e;
           await new Promise((r) => setTimeout(r, 4000 * i));

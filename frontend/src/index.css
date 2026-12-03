@@ -341,7 +341,7 @@ button {
 }
 .hero {
   display: grid;
-  grid-template-columns: 1.25fr 0.75fr;
+  grid-template-columns: 0.9fr 1.1fr;
   align-items: center;
   gap: 3rem;
   min-height: calc(100vh - 140px);
@@ -358,7 +358,7 @@ button {
 .title {
   font-family: var(--display);
   font-weight: 400;
-  font-size: clamp(3rem, 6.4vw, 6.2rem);
+  font-size: clamp(2.8rem, 5vw, 5rem);
   line-height: 0.98;
   margin: 0 0 1.6rem;
   letter-spacing: -0.01em;
@@ -1280,4 +1280,573 @@ input:focus {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* ================================================================== village scene */
+
+.scene {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 10 / 7;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  box-shadow:
+    0 40px 80px -40px rgba(0, 0, 0, 0.9),
+    0 0 0 1px rgba(232, 131, 58, 0.06) inset;
+  background: #0b0f1a;
+  isolation: isolate; /* keep actor z-indexes inside the scene */
+}
+.scene-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.scene .sky-night,
+.scene .stars,
+.scene .moon,
+.scene .night-shade,
+.scene .sky-day,
+.scene .sun {
+  transition: opacity 1.6s ease;
+}
+.scene.is-day .sky-night,
+.scene.is-day .stars,
+.scene.is-day .moon {
+  opacity: 0;
+}
+.scene.is-day .night-shade {
+  opacity: 0.12;
+}
+.scene.is-night .sky-day,
+.scene.is-night .sun {
+  opacity: 0;
+}
+.scene .stars circle {
+  animation: twinkle 3.5s ease-in-out infinite;
+}
+@keyframes twinkle {
+  50% {
+    opacity: 0.25;
+  }
+}
+.window-lit {
+  animation: candle 3s ease-in-out infinite;
+}
+@keyframes candle {
+  50% {
+    fill: #ffb24f;
+  }
+}
+.fire-glow {
+  animation: glow 2.4s ease-in-out infinite;
+  transform-origin: 500px 420px;
+}
+@keyframes glow {
+  50% {
+    opacity: 0.75;
+    transform: scale(0.96);
+  }
+}
+.flame {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: flameDance 1.1s ease-in-out infinite;
+}
+.flame.f2 {
+  animation-duration: 0.8s;
+  animation-delay: 0.2s;
+}
+.flame.f3 {
+  animation-duration: 0.6s;
+  animation-delay: 0.1s;
+}
+@keyframes flameDance {
+  0%,
+  100% {
+    transform: scale(1, 1) skewX(0deg);
+  }
+  33% {
+    transform: scale(0.94, 1.08) skewX(-3deg);
+  }
+  66% {
+    transform: scale(1.05, 0.95) skewX(3deg);
+  }
+}
+.fire-timer {
+  filter: drop-shadow(0 0 6px rgba(232, 131, 58, 0.9));
+  transition: stroke-dasharray 1s linear;
+}
+.fireflies {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.6s;
+}
+.scene.is-night .fireflies {
+  opacity: 1;
+}
+.fireflies i {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #f6e27a;
+  box-shadow: 0 0 8px 2px rgba(246, 226, 122, 0.7);
+  animation: drift 9s ease-in-out infinite;
+}
+@keyframes drift {
+  0%,
+  100% {
+    transform: translate(0, 0);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  50% {
+    transform: translate(28px, -22px);
+    opacity: 0.6;
+  }
+  80% {
+    opacity: 1;
+  }
+}
+
+.scene-actors {
+  position: absolute;
+  inset: 0;
+}
+.hearth-label {
+  position: absolute;
+  left: 50%;
+  top: 43%;
+  transform: translateX(-50%);
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--bone);
+  text-shadow: 0 1px 6px #000;
+  pointer-events: none;
+  z-index: 900;
+}
+
+/* actors */
+.actor {
+  position: absolute;
+  transform: translate(-50%, -82%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: default;
+  animation: actorIn 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  transition: transform 0.2s ease;
+}
+@keyframes actorIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -70%) scale(0.85);
+  }
+}
+.actor .villager {
+  position: relative;
+  z-index: 1;
+  animation: bob 3.4s ease-in-out infinite;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45));
+}
+.actor:nth-child(odd) .villager {
+  animation-delay: -1.7s;
+}
+@keyframes bob {
+  50% {
+    transform: translateY(-3px);
+  }
+}
+.lantern-glow {
+  animation: glow 1.8s ease-in-out infinite;
+}
+.lantern-flame {
+  animation: candle 1.2s ease-in-out infinite;
+}
+.actor-ring {
+  position: absolute;
+  top: 92px;
+  left: 50%;
+  width: 78px;
+  height: 20px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  border: 2px solid transparent;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.actor.is-me .actor-ring {
+  border-color: rgba(207, 169, 94, 0.9);
+  box-shadow: 0 0 14px rgba(207, 169, 94, 0.6);
+}
+.actor.is-kin .actor-ring {
+  border-color: rgba(179, 38, 45, 0.85);
+  box-shadow: 0 0 14px rgba(179, 38, 45, 0.55);
+}
+.actor.is-pickable {
+  cursor: pointer;
+}
+.actor.is-pickable:hover {
+  transform: translate(-50%, -85%);
+}
+.actor.is-pickable:hover .actor-ring {
+  border-color: rgba(232, 131, 58, 0.8);
+}
+.actor.is-selected .actor-ring {
+  border-color: #ff6b62;
+  box-shadow: 0 0 22px 4px rgba(179, 38, 45, 0.8);
+  animation: pulseRing 1.2s ease-in-out infinite;
+}
+@keyframes pulseRing {
+  50% {
+    box-shadow: 0 0 8px 1px rgba(179, 38, 45, 0.5);
+  }
+}
+.actor.is-dead .grave {
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.5));
+}
+.actor-empty {
+  display: grid;
+  place-items: center;
+  width: 74px;
+  height: 100px;
+  border: 1px dashed rgba(233, 225, 207, 0.25);
+  border-radius: 40px 40px 14px 14px;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: rgba(233, 225, 207, 0.4);
+}
+.plate {
+  margin-top: -6px;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(11, 13, 20, 0.78);
+  border: 1px solid rgba(42, 48, 66, 0.9);
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--bone-dim);
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  z-index: 2;
+}
+.plate b {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 0.95rem;
+  color: var(--bone);
+}
+.plate em {
+  font-style: normal;
+  font-family: var(--serif);
+  font-weight: 600;
+}
+.actor.is-me .plate {
+  border-color: rgba(207, 169, 94, 0.6);
+  color: var(--gold);
+}
+.actor .badge {
+  position: absolute;
+  top: 6px;
+  right: -14px;
+  z-index: 3;
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  background: var(--night);
+  border: 1px solid currentColor;
+}
+.badge.kin,
+.badge.shade {
+  color: #ff8b84;
+}
+.badge.clear {
+  color: var(--moss);
+}
+.badge.fell {
+  color: var(--dim);
+  top: auto;
+  bottom: -18px;
+  right: auto;
+}
+.bubble {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 190px;
+  padding: 0.45rem 0.7rem;
+  border-radius: 12px;
+  background: #efe6d2;
+  color: #1b1511;
+  font-size: 0.82rem;
+  line-height: 1.3;
+  text-align: left;
+  box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.7);
+  z-index: 5;
+  animation: bubbleIn 0.35s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+.bubble::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 7px solid transparent;
+  border-top-color: #efe6d2;
+}
+@keyframes bubbleIn {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(6px) scale(0.8);
+  }
+}
+.intent {
+  position: absolute;
+  top: -26px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(11, 13, 20, 0.9);
+  border: 1px solid currentColor;
+  font-size: 0.75rem;
+  z-index: 6;
+  animation: bubbleIn 0.3s ease both;
+}
+
+/* ================================================================== story moments */
+
+.moment {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at center, rgba(11, 13, 20, 0.55), rgba(5, 6, 10, 0.92));
+  backdrop-filter: blur(3px);
+  cursor: pointer;
+  animation: momentFade 0.5s ease both;
+}
+.moment-night {
+  background: radial-gradient(ellipse at center, rgba(16, 26, 52, 0.6), rgba(4, 6, 14, 0.94));
+}
+.moment-death {
+  background: radial-gradient(ellipse at center, rgba(60, 10, 14, 0.55), rgba(8, 4, 6, 0.94));
+}
+.moment-end {
+  background: radial-gradient(ellipse at center, rgba(70, 48, 16, 0.5), rgba(8, 6, 4, 0.94));
+}
+@keyframes momentFade {
+  from {
+    opacity: 0;
+  }
+}
+.moment-inner {
+  text-align: center;
+  max-width: 640px;
+  padding: 2rem;
+  animation: momentRise 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes momentRise {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.97);
+    filter: blur(6px);
+  }
+}
+.moment h2 {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: clamp(2.4rem, 5vw, 4.2rem);
+  margin: 0.4rem 0 0.6rem;
+  line-height: 1.05;
+  text-shadow: 0 0 40px rgba(0, 0, 0, 0.8);
+}
+.moment p {
+  font-family: "IM Fell English", serif;
+  font-style: italic;
+  font-size: 1.25rem;
+  color: var(--bone-dim);
+  margin: 0;
+}
+.moment-glyph {
+  font-size: 4.5rem;
+  color: #dce9f2;
+  text-shadow: 0 0 40px rgba(148, 189, 214, 0.8);
+  line-height: 1;
+}
+.moment-glyph.sun {
+  color: var(--ember-hot);
+  text-shadow: 0 0 40px rgba(232, 131, 58, 0.8);
+}
+.moment-emblem {
+  display: inline-block;
+  filter: drop-shadow(0 0 30px rgba(255, 107, 98, 0.45));
+  animation: emblemIn 1.1s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes emblemIn {
+  from {
+    opacity: 0;
+    transform: scale(0.6) rotate(-12deg);
+  }
+}
+
+/* ================================================================== role reveal */
+
+.reveal {
+  position: fixed;
+  inset: 0;
+  z-index: 1010;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at center, rgba(28, 20, 16, 0.7), rgba(5, 6, 10, 0.95));
+  backdrop-filter: blur(4px);
+  animation: momentFade 0.4s ease both;
+}
+.reveal-stage {
+  position: relative;
+  width: 360px;
+  height: 480px;
+  perspective: 1200px;
+}
+.reveal-wax {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 150px;
+  height: 150px;
+  margin: -75px 0 0 -75px;
+  background: radial-gradient(circle at 35% 30%, #c63a3a, #6d1117);
+  box-shadow: 0 20px 50px -10px rgba(179, 38, 45, 0.7);
+  z-index: 3;
+}
+.reveal-wax.left {
+  clip-path: polygon(0 0, 54% 0, 44% 38%, 58% 60%, 46% 100%, 0 100%);
+  border-radius: 50%;
+  animation: waxLeft 1.1s 0.5s cubic-bezier(0.5, 0, 0.3, 1) forwards;
+}
+.reveal-wax.right {
+  clip-path: polygon(54% 0, 100% 0, 100% 100%, 46% 100%, 58% 60%, 44% 38%);
+  border-radius: 50%;
+  animation: waxRight 1.1s 0.5s cubic-bezier(0.5, 0, 0.3, 1) forwards;
+}
+@keyframes waxLeft {
+  to {
+    transform: translate(-190px, 140px) rotate(-70deg);
+    opacity: 0;
+  }
+}
+@keyframes waxRight {
+  to {
+    transform: translate(190px, 160px) rotate(80deg);
+    opacity: 0;
+  }
+}
+.reveal-card {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  text-align: center;
+  padding: 2rem 1.6rem;
+  border-radius: 20px;
+  border: 1px solid color-mix(in srgb, var(--tone) 50%, var(--line));
+  background:
+    radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--tone) 20%, transparent), transparent 60%),
+    linear-gradient(180deg, #1c2130, #11141d);
+  box-shadow: 0 40px 90px -30px rgba(0, 0, 0, 0.95);
+  color: var(--bone);
+  transform: rotateY(90deg);
+  animation: cardTurn 0.9s 1.1s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+@keyframes cardTurn {
+  to {
+    transform: rotateY(0deg);
+  }
+}
+.reveal-card h2 {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 2.8rem;
+  margin: 0.4rem 0 0;
+  color: var(--tone);
+}
+.reveal-card .eyebrow {
+  margin: 0;
+}
+.reveal-team {
+  margin: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font-size: 0.75rem;
+  color: var(--bone-dim);
+}
+.reveal-blurb {
+  color: var(--bone-dim);
+  margin: 0.6rem 0 0.2rem;
+}
+.reveal-card .btn {
+  margin-top: 0.9rem;
+}
+
+/* role card emblem + unmasking figures */
+.role-glyph {
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(0 0 16px color-mix(in srgb, var(--tone) 50%, transparent));
+}
+.unmask-figure {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.unmask-emblem {
+  position: absolute;
+  right: -10px;
+  bottom: 8px;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--night);
+  border: 1px solid var(--line);
+  display: grid;
+  place-items: center;
+}
+
+/* landing: live village preview */
+.hero-scene {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.1rem;
+}
+.demo-village {
+  width: 100%;
+  pointer-events: none;
+}
+.demo-village .actor {
+  transform: translate(-50%, -82%) scale(0.82);
+}
+.demo-village .scene {
+  box-shadow:
+    0 50px 90px -40px rgba(0, 0, 0, 0.95),
+    0 0 80px -30px rgba(232, 131, 58, 0.35);
 }

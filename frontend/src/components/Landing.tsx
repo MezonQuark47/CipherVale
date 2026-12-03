@@ -3,7 +3,7 @@ import { parseEventLogs, parseUnits } from "viem";
 import { useAccount, usePublicClient } from "wagmi";
 import { GAME_ABI, IS_DEPLOYED, TOKEN } from "../config";
 import { Phase, formatVale, shortAddr, useGameTx, useGames, type LobbyRow } from "../lib/game";
-import { WaxSeal } from "./Seal";
+import { DemoVillage } from "./scene/Demo";
 
 const PHASE_LABEL: Record<number, string> = {
   [Phase.Lobby]: "Gathering",
@@ -41,12 +41,12 @@ export function Landing({ open }: { open: (id: bigint) => void }) {
             </a>
           </div>
         </div>
-        <div className="hero-seal rise" style={{ animationDelay: "180ms" }}>
-          <WaxSeal size={300} spinning />
+        <div className="hero-scene rise" style={{ animationDelay: "180ms" }}>
+          <DemoVillage />
           <p className="hero-seal-caption">
-            Your role arrives sealed.
+            Every lantern that lights up is a sealed action.
             <br />
-            Only your key can break it.
+            Nobody can see what it was.
           </p>
         </div>
       </section>

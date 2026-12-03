@@ -288,7 +288,11 @@ function aliveSeats(g: GameView) {
   return out;
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+// Open relay sockets keep Node alive, so exit explicitly when the game is over.
+main().then(
+  () => process.exit(0),
+  (e) => {
+    console.error(e);
+    process.exit(1);
+  },
+);
