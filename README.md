@@ -21,7 +21,8 @@ Built on the Zama Protocol (FHEVM) · deployed on Sepolia.
 2. The host begins. Roles are dealt: **Shades** (1 or 2), one **Oracle**, one **Warden**, the rest
    **Villagers**. Click the wax seal to decrypt your own role. Shades also see their kin.
 3. **Night** — every living player seals one target:
-   - Shade: mark a victim · Warden: shield a player (not the same seat two nights in a row) · Oracle: inspect a player · Villager: a decoy.
+   - Shade: mark a victim · Warden: shield a player (not the same seat two nights in a row) · Oracle: inspect a player · Villager and Jester: a decoy.
+   - Optional **Jester** (host's choice): a neutral player who wins if the village banishes them by day; the game then goes on.
 4. **Dawn** — anyone unseals the verdict: who fell (unless shielded) and their role.
 5. **Day** — talk at the table (instant off-chain chat, no wallet prompt), then cast a **secret ballot**. The most-voted player is banished
    (ties banish nobody).
@@ -76,7 +77,7 @@ HCU per transaction (8 players, measured in tests): `startGame` 12.6M, `submitNi
 
 | Contract | Address |
 |---|---|
-| Ciphervale | [`0x5eBe27B71Bbf11bf47d73Daf52961859AB4c4AcB`](https://sepolia.etherscan.io/address/0x5eBe27B71Bbf11bf47d73Daf52961859AB4c4AcB) |
+| Ciphervale | [`0xe27f04D3Bb4069884a3d0F1039985287862F1465`](https://sepolia.etherscan.io/address/0xe27f04D3Bb4069884a3d0F1039985287862F1465) |
 | ValeToken (ERC-7984) | [`0x8477bbE0262789123a756EF95a9c786e9eAc5D02`](https://sepolia.etherscan.io/address/0x8477bbE0262789123a756EF95a9c786e9eAc5D02) |
 
 Both contracts are source-verified on Etherscan. Played end-to-end on Sepolia with bot players: table #1 (free) and table #2 (10 VALE entry,

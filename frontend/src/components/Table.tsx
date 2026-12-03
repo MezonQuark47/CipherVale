@@ -8,6 +8,7 @@ import {
   NO_SEAT,
   Phase,
   ROLES,
+  ROLE_TONE,
   STEP_LABEL,
   aliveSeats,
   formatVale,
@@ -140,6 +141,7 @@ function useSecrets(id: bigint, me: number | null, game: GameView | undefined) {
         client.readContract({ address: GAME, abi: GAME_ABI, functionName: fn, args: [id, me] }) as Promise<Hex>;
       const [roleH, maskH] = await Promise.all([read("roleHandle"), read("shadeMaskHandle")]);
       const out = await userDecrypt(GAME, [roleH, maskH]);
+      if (out[roleH] === undefined || out[roleH] === null) throw new Error("role not decryptable yet");
       setState((s) => ({ ...s, role: Number(out[roleH]), mask: Number(out[maskH] ?? 0) }));
     } catch (e) {
       console.error(e);
@@ -256,7 +258,7 @@ function PhaseBanner({ game, now }: { game: GameView; now: number }) {
   );
 }
 
-const roleTone = (r: number) => ["bone", "wax", "frost", "moss"][r] ?? "bone";
+const roleTone = (r: number) => ROLE_TONE[r] ?? "bone";
 
 // ---------------------------------------------------------------------------------------------
 // Sealed role panel
@@ -545,7 +547,8 @@ function ActionPanel(props: {
   // Ended -----------------------------------------------------------------------------------
   if (game.phase === Phase.Ended) {
     const myRole = me !== null ? revealed[me] : null;
-    const won = myRole !== null && myRole !== undefined && ((myRole === 1 ? 2 : 1) === game.winner);
+    const known = myRole !== null && myRole !== undefined && myRole !== NO_SEAT;
+    const won = known && ((myRole === 4 && game.jesterWon) || (myRole !== 4 && (myRole === 1 ? 2 : 1) === game.winner));
     return (
       <div className="card actions">
         <h3>{me === null ? "The game is over" : won ? "You won" : "You lost"}</h3>
@@ -669,6 +672,7 @@ function Unmasking({ game, players, revealed, chronicle }: { game: GameView; pla
   return (
     <section className="unmask">
       <h2 className="section-title">{game.winner === 2 ? "The Shades prevail" : "The village prevails"}</h2>
+      {game.jesterWon && <p className="jester-note">…and the Jester, banished by the village, laughed last. They win too.</p>}
       <div className="unmask-grid">
         {players.map((p, s) => {
           const r = revealed[s];
@@ -769,6 +773,8 @@ function describe(e: ChronicleEntry, me: number | null): Line | null {
       return a.atNight
         ? { ...base, kind: "omen", verified: true, text: "Dawn. Nobody fell tonight." }
         : { ...base, kind: "omen", verified: true, text: "The vote was split. Nobody is banished." };
+    case "JesterWon":
+      return { ...base, kind: "omen", text: `${seat()} was the Jester. Banishing them was exactly what they wanted: the Jester wins.` };
     case "GameEnded":
       return { ...base, kind: "omen", text: Number(a.winner) === 2 ? "The Shades outnumber the living. They prevail." : "The last Shade is gone. The village prevails." };
     case "RolesAudited":

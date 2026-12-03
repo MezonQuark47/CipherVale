@@ -38,6 +38,8 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
     uint8 public constant SHADE = 1;
     uint8 public constant ORACLE = 2;
     uint8 public constant WARDEN = 3;
+    /// @notice Neutral role (optional per table): wins if the village banishes them by day.
+    uint8 public constant JESTER = 4;
 
     /// @notice Sentinel for "no seat" (nobody died / nobody banished) and "role unknown".
     uint8 public constant NO_SEAT = 255;
@@ -67,6 +69,8 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         uint64 deadline;
         uint64 entryFee;
         address token;
+        bool withJester;
+        bool jesterWon;
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -116,6 +120,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
     event PlayerDied(uint256 indexed gameId, uint16 round, uint8 seat, uint8 role, bool atNight);
     event NobodyDied(uint256 indexed gameId, uint16 round, bool atNight);
     event GameEnded(uint256 indexed gameId, Team winner);
+    event JesterWon(uint256 indexed gameId, uint16 round, uint8 seat);
     event RolesAudited(uint256 indexed gameId, uint8[] roles);
     event Said(uint256 indexed gameId, uint16 round, uint8 seat, string text);
     event Claimed(uint256 indexed gameId, address indexed player);
@@ -154,7 +159,8 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         uint32 nightSeconds,
         uint32 daySeconds,
         address token,
-        uint64 entryFee
+        uint64 entryFee,
+        bool withJester
     ) external returns (uint256 gameId) {
         if (maxPlayers < MIN_PLAYERS || maxPlayers > MAX_PLAYERS) revert InvalidConfig();
         if (nightSeconds < MIN_PHASE_SECONDS || nightSeconds > MAX_PHASE_SECONDS) revert InvalidConfig();
@@ -172,6 +178,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         g.entryFee = entryFee;
         g.lastVictim = NO_SEAT;
         g.lastBanished = NO_SEAT;
+        g.withJester = withJester;
 
         emit GameCreated(gameId, msg.sender, maxPlayers, token, entryFee);
 
@@ -270,13 +277,17 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         for (uint8 s = 0; s < n; s++) {
             euint8 rank = ranks[s];
             ebool shade = FHE.lt(rank, shades);
+            // The next rank after the Warden becomes the Jester when the table includes one.
+            euint8 commoner = g.withJester
+                ? FHE.select(FHE.eq(rank, shades + 2), FHE.asEuint8(JESTER), FHE.asEuint8(VILLAGER))
+                : FHE.asEuint8(VILLAGER);
             euint8 role = FHE.select(
                 shade,
                 FHE.asEuint8(SHADE),
                 FHE.select(
                     FHE.eq(rank, shades),
                     FHE.asEuint8(ORACLE),
-                    FHE.select(FHE.eq(rank, shades + 1), FHE.asEuint8(WARDEN), FHE.asEuint8(VILLAGER))
+                    FHE.select(FHE.eq(rank, shades + 1), FHE.asEuint8(WARDEN), commoner)
                 )
             );
             address player = _seatPlayer[gameId][s];
@@ -480,10 +491,10 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         uint8 winners = 0;
         for (uint8 s = 0; s < n; s++) {
             uint256 role = uint256(bytes32(cleartexts[uint256(s) * 32:uint256(s) * 32 + 32]));
-            if (role > WARDEN) revert BadCleartexts();
+            if (role > JESTER) revert BadCleartexts();
             roles[s] = uint8(role);
             _revealedRolePlusOne[gameId][s] = uint8(role) + 1;
-            if (_teamOf(uint8(role)) == g.winner) winners++;
+            if (_isWinner(g, uint8(role))) winners++;
         }
         g.winnerCount = winners;
         g.phase = Phase.Ended;
@@ -504,7 +515,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         _expectPhase(g, Phase.Ended);
         if (g.token == address(0)) revert NoFee();
         uint8 seat = _seatOf(gameId, msg.sender);
-        if (_teamOf(_revealedRolePlusOne[gameId][seat] - 1) != g.winner) revert NotWinner();
+        if (!_isWinner(g, _revealedRolePlusOne[gameId][seat] - 1)) revert NotWinner();
         if (_claimed[gameId][seat]) revert AlreadyClaimed();
         _claimed[gameId][seat] = true;
 
@@ -660,6 +671,11 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         _revealedRolePlusOne[gameId][seat] = role + 1;
         if (role == SHADE) g.deadShades++;
         emit PlayerDied(gameId, g.round, seat, role, atNight);
+        // The Jester wins by being banished; the game goes on for the village and the Shades.
+        if (!atNight && role == JESTER) {
+            g.jesterWon = true;
+            emit JesterWon(gameId, g.round, seat);
+        }
 
         uint8 aliveShades = g.shadeCount - g.deadShades;
         uint8 alive = _popcount(g.aliveMask);
@@ -709,7 +725,13 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
     }
 
     function _teamOf(uint8 role) private pure returns (Team) {
+        if (role == JESTER) return Team.None;
         return role == SHADE ? Team.Shades : Team.Village;
+    }
+
+    /// @dev Winners: the winning team, plus the Jester if they were banished.
+    function _isWinner(Game storage g, uint8 role) private view returns (bool) {
+        return _teamOf(role) == g.winner || (role == JESTER && g.jesterWon);
     }
 
     function _popcount(uint8 x) private pure returns (uint8 c) {

@@ -39,6 +39,8 @@ export type GameView = {
   deadline: bigint;
   entryFee: bigint;
   token: Address;
+  withJester: boolean;
+  jesterWon: boolean;
 };
 
 export async function readGame(gameId: bigint): Promise<GameView> {
@@ -68,6 +70,8 @@ export async function readGame(gameId: bigint): Promise<GameView> {
     deadline: g.deadline as bigint,
     entryFee: g.entryFee as bigint,
     token: g.token as Address,
+    withJester: Boolean(g.withJester),
+    jesterWon: Boolean(g.jesterWon),
   };
 }
 

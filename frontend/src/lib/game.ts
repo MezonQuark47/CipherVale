@@ -43,7 +43,17 @@ export const ROLES = [
   { id: 1, name: "Shade", team: "Shades", glyph: "☾", blurb: "Each night, mark a villager. By day, blend in. Your kin are shown below." },
   { id: 2, name: "Oracle", team: "Village", glyph: "◉", blurb: "Each night, look into one soul. Only you will learn if a Shade hides there." },
   { id: 3, name: "Warden", team: "Village", glyph: "⛨", blurb: "Each night, shield one villager. If the Shades come for them, they live." },
+  {
+    id: 4,
+    name: "Jester",
+    team: "Neutral",
+    glyph: "♣",
+    blurb: "You win if the village banishes you by day. Look guilty, but not too guilty. If the Shades take you at night, you lose.",
+  },
 ];
+
+/** CSS tone per role id. */
+export const ROLE_TONE = ["bone", "wax", "frost", "moss", "gold"];
 
 export const NIGHT_VERB: Record<number, { verb: string; cta: string; help: string }> = {
   0: { verb: "Keep vigil", cta: "Seal my vigil", help: "Villagers send a decoy so the chain cannot tell roles apart. Pick anyone." },
@@ -54,6 +64,7 @@ export const NIGHT_VERB: Record<number, { verb: string; cta: string; help: strin
     cta: "Seal my shield",
     help: "If the Shades mark this seat tonight, it survives. You may shield yourself, but never the same seat two nights in a row.",
   },
+  4: { verb: "Keep vigil", cta: "Seal my vigil", help: "Like a villager, you send a decoy so nobody can tell you apart. Your work is done by day." },
 };
 
 export type GameView = {
@@ -76,6 +87,8 @@ export type GameView = {
   deadline: number;
   entryFee: bigint;
   token: Address;
+  withJester: boolean;
+  jesterWon: boolean;
 };
 
 export function parseGame(id: bigint, g: Record<string, unknown>): GameView {
@@ -100,6 +113,8 @@ export function parseGame(id: bigint, g: Record<string, unknown>): GameView {
     deadline: n("deadline"),
     entryFee: g.entryFee as bigint,
     token: g.token as Address,
+    withJester: Boolean(g.withJester),
+    jesterWon: Boolean(g.jesterWon),
   };
 }
 
@@ -204,6 +219,7 @@ const CHRONICLE_EVENTS = [
   "RolesAudited",
   "Said",
   "Claimed",
+  "JesterWon",
   "GameCancelled",
 ];
 

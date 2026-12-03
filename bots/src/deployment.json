@@ -2,8 +2,8 @@
   "chainId": 11155111,
   "network": "sepolia",
   "Ciphervale": {
-    "address": "0x5eBe27B71Bbf11bf47d73Daf52961859AB4c4AcB",
-    "deployBlock": 12264519,
+    "address": "0xe27f04D3Bb4069884a3d0F1039985287862F1465",
+    "deployBlock": 12264730,
     "abi": [
       {
         "inputs": [],
@@ -243,6 +243,31 @@
           }
         ],
         "name": "GameEnded",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "uint256",
+            "name": "gameId",
+            "type": "uint256"
+          },
+          {
+            "indexed": false,
+            "internalType": "uint16",
+            "name": "round",
+            "type": "uint16"
+          },
+          {
+            "indexed": false,
+            "internalType": "uint8",
+            "name": "seat",
+            "type": "uint8"
+          }
+        ],
+        "name": "JesterWon",
         "type": "event"
       },
       {
@@ -509,6 +534,19 @@
       },
       {
         "inputs": [],
+        "name": "JESTER",
+        "outputs": [
+          {
+            "internalType": "uint8",
+            "name": "",
+            "type": "uint8"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
         "name": "MAX_MESSAGE_LENGTH",
         "outputs": [
           {
@@ -728,6 +766,11 @@
             "internalType": "uint64",
             "name": "entryFee",
             "type": "uint64"
+          },
+          {
+            "internalType": "bool",
+            "name": "withJester",
+            "type": "bool"
           }
         ],
         "name": "createGame",
@@ -878,6 +921,16 @@
                 "internalType": "address",
                 "name": "token",
                 "type": "address"
+              },
+              {
+                "internalType": "bool",
+                "name": "withJester",
+                "type": "bool"
+              },
+              {
+                "internalType": "bool",
+                "name": "jesterWon",
+                "type": "bool"
               }
             ],
             "internalType": "struct Ciphervale.Game",

@@ -8,7 +8,7 @@ The only chance element is the role permutation. It is produced inside the contr
 2. For every pair of seats, `FHE.lt(key[o], key[s])` decides who ranks lower; ranks are summed
    homomorphically.
 3. `rank < shadeCount` → Shade, `rank == shadeCount` → Oracle, `rank == shadeCount + 1` → Warden,
-   otherwise Villager.
+   `rank == shadeCount + 2` → Jester (only on tables that include one), otherwise Villager.
 
 Ranking i.i.d. uniform keys gives a uniformly random permutation. A collision in the 29 random
 bits (probability below 1e-7 for 8 seats) would fall back to seat order; this is the only bias.

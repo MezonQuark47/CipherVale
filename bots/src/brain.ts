@@ -8,7 +8,8 @@ export const VILLAGER = 0;
 export const SHADE = 1;
 export const ORACLE = 2;
 export const WARDEN = 3;
-export const ROLE_NAMES = ["Villager", "Shade", "Oracle", "Warden"];
+export const JESTER = 4;
+export const ROLE_NAMES = ["Villager", "Shade", "Oracle", "Warden", "Jester"];
 export const ABSTAIN = 254;
 
 export type Memory = {
@@ -72,6 +73,8 @@ export function oracleKnownShades(m: Memory, me: number, alive: number[], aliveS
 
 export function dayVote(m: Memory, me: number, alive: number[], gameId: bigint, round: number, aliveShades = 1): number {
   const others = alive.filter((s) => s !== me);
+  // The Jester wants to be banished: vote for itself, or stir the pot elsewhere.
+  if (m.role === JESTER) return Math.random() < 0.6 ? me : pick(others, gameId, round, me, 21);
   if (m.role === ORACLE) {
     const known = oracleKnownShades(m, me, alive, aliveShades)[0];
     if (known !== undefined) return known;
@@ -105,6 +108,15 @@ export function dayLine(
   aliveShades = 1,
 ) {
   const others = alive.filter((s) => s !== me);
+  if (m.role === JESTER) {
+    const jesterLines = [
+      "Maybe I am a Shade. Maybe I'm not. Vote and find out.",
+      "I was out walking last night. Alone. Make of that what you will.",
+      "If you are so sure, banish me. Go on.",
+      `Seat ${pick(others, gameId, round, me, 31) + 1} is lying, but you will never believe me.`,
+    ];
+    return pick(jesterLines, gameId, round, me, 37);
+  }
   if (m.role === ORACLE) {
     const shade = oracleKnownShades(m, me, alive, aliveShades)[0];
     if (shade !== undefined) {

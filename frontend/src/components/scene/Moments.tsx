@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Phase, ROLES, type ChronicleEntry } from "../../lib/game";
+import { Phase, ROLES, ROLE_TONE, type ChronicleEntry } from "../../lib/game";
 import { RoleEmblem } from "./Avatar";
 
 type Moment = { key: string; kind: "night" | "day" | "death" | "calm" | "dealt" | "end"; title: string; sub: string; role?: number };
@@ -19,6 +19,9 @@ function toMoment(e: ChronicleEntry, me: number | null): Moment | null {
     case "PlayerDied": {
       const s = Number(a.seat);
       const role = Number(a.role);
+      if (!a.atNight && role === 4) {
+        return { key: e.key, kind: "end", role, title: `The village banished ${seatName(s).toLowerCase()}…`, sub: "…and the Jester laughs last. They wanted this. The Jester wins; the game goes on." };
+      }
       return a.atNight
         ? { key: e.key, kind: "death", role, title: `${seatName(s)} ${s === me ? "were" : "was"} taken in the night`, sub: `They were the ${ROLES[role]?.name ?? "?"}.` }
         : { key: e.key, kind: "death", role, title: `The village banished ${seatName(s).toLowerCase()}`, sub: `They were the ${ROLES[role]?.name ?? "?"}.` };
@@ -108,7 +111,7 @@ export function RoleReveal({ storageKey, role, onClose }: { storageKey: string; 
       <div className="reveal-stage" onClick={(e) => e.stopPropagation()}>
         <div className="reveal-wax left" />
         <div className="reveal-wax right" />
-        <div className={`reveal-card tone-${["bone", "wax", "frost", "moss"][role]}`}>
+        <div className={`reveal-card tone-${ROLE_TONE[role] ?? "bone"}`}>
           <p className="eyebrow">You are</p>
           <RoleEmblem role={role} size={120} />
           <h2>{r.name}</h2>

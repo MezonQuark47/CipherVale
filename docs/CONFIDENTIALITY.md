@@ -5,7 +5,7 @@ were public.
 
 | State | Type | Who can decrypt | If it were public |
 |---|---|---|---|
-| `_role[seat]` | `euint8` | only that seat's player (until the final unmasking) | Everyone would know the Shades; the game has no game |
+| `_role[seat]` | `euint8` | only that seat's player (until the final unmasking) | Everyone would know the Shades; the game has no game. A visible Jester would simply never be banished |
 | `_isShade[seat]` | `ebool` | nobody (contract only) | Same as roles |
 | `_shadeMask[seat]` | `euint8` | only that seat's player; non-zero only for Shades | The killer team would be public |
 | Night target (input) | `externalEuint8` | nobody | Shade victims, Warden shields and Oracle inspections reveal roles |

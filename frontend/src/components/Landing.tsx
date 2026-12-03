@@ -72,6 +72,7 @@ export function Landing({ open }: { open: (id: bigint) => void }) {
           <RoleChip glyph="◉" name="Oracle" text="sees if a soul is a Shade" tone="frost" />
           <RoleChip glyph="⛨" name="Warden" text="shields one villager" tone="moss" />
           <RoleChip glyph="☼" name="Villager" text="votes, argues, survives" tone="bone" />
+          <RoleChip glyph="♣" name="Jester" text="(optional) wins if the village banishes them" tone="gold" />
         </div>
       </section>
 
@@ -130,7 +131,10 @@ function TableRow({ g, mine, open }: { g: LobbyRow; mine: boolean; open: (id: bi
           <i key={i} className={i < g.playerCount ? "on" : ""} />
         ))}
       </span>
-      <span className="table-fee">{g.entryFee > 0n ? `${formatVale(g.entryFee)} VALE` : "free"}</span>
+      <span className="table-fee">
+        {g.entryFee > 0n ? `${formatVale(g.entryFee)} VALE` : "free"}
+        {g.withJester && <span className="tag jester">jester</span>}
+      </span>
       <span className="table-host dim">host {shortAddr(g.host)}</span>
       {mine && <span className="tag">your seat</span>}
     </button>
@@ -145,10 +149,11 @@ function CreateTable({ open }: { open: (id: bigint) => void }) {
   const [night, setNight] = useState(90);
   const [day, setDay] = useState(150);
   const [fee, setFee] = useState("");
+  const [jester, setJester] = useState(false);
 
   async function create() {
     const amount = fee ? parseUnits(fee, 6) : 0n;
-    const hash = await tx.send("createGame", [max, night, day, amount ? TOKEN : "0x0000000000000000000000000000000000000000", amount]);
+    const hash = await tx.send("createGame", [max, night, day, amount ? TOKEN : "0x0000000000000000000000000000000000000000", amount, jester]);
     if (hash) {
       // Take the id from the receipt; a load-balanced RPC may still serve stale state right after mining.
       const receipt = await client!.getTransactionReceipt({ hash });
@@ -194,6 +199,13 @@ function CreateTable({ open }: { open: (id: bigint) => void }) {
           </select>
         </label>
       </div>
+      <label className="toggle">
+        <input type="checkbox" checked={jester} onChange={(e) => setJester(e.target.checked)} />
+        <span>
+          Include a <b className="tone-gold">Jester</b>
+          <span className="dim"> — a neutral player who wins if the village banishes them by day. The game then goes on.</span>
+        </span>
+      </label>
       <label>
         Entry fee <span className="dim">(optional, confidential VALE)</span>
         <input inputMode="decimal" placeholder="0 — free table" value={fee} onChange={(e) => setFee(e.target.value.replace(/[^0-9.]/g, ""))} />

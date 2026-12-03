@@ -1,13 +1,13 @@
 // Ciphervale bot runner.
 //   npm run bots -- join <gameId> [--count 4]      seat bots in an existing lobby, then play
-//   npm run bots -- host [--count 5] [--fee 10]     a bot hosts a new game, bots fill it, then play
+//   npm run bots -- host [--count 5] [--fee 10] [--jester]   a bot hosts a new game, bots fill it, then play
 //   npm run bots -- play <gameId>                   resume playing with bots already seated
 // Bots are ordinary players: each wallet only decrypts its own role/insights.
 
 import type { Hex } from "viem";
 import { parseEventLogs, parseUnits } from "viem";
 import { BotWallet, readGame, publicClient, type GameView } from "./bot.js";
-import { ABSTAIN, ORACLE, ROLE_NAMES, SHADE, absorbTalk, dayLine, dayVote, newMemory, nightTarget, type Memory } from "./brain.js";
+import { ABSTAIN, JESTER, ORACLE, ROLE_NAMES, SHADE, absorbTalk, dayLine, dayVote, newMemory, nightTarget, type Memory } from "./brain.js";
 import { BOT_INDICES, GAME, TOKEN, gameAbi } from "./config.js";
 import { listen, speaker } from "./talk.js";
 
@@ -39,7 +39,7 @@ async function main() {
   if (cmd === "host") {
     const fee = flag("fee") ? parseUnits(flag("fee")!, 6) : 0n;
     const host = bots[0];
-    const receipt = await host.game("createGame", [8, Number(flag("night", "90")), Number(flag("day", "120")), fee ? TOKEN : "0x0000000000000000000000000000000000000000", fee]);
+    const receipt = await host.game("createGame", [8, Number(flag("night", "90")), Number(flag("day", "120")), fee ? TOKEN : "0x0000000000000000000000000000000000000000", fee, args.includes("--jester")]);
     // Read the id from the receipt: a load-balanced RPC can still serve stale state right after mining.
     const [created] = parseEventLogs({ abi: gameAbi, logs: receipt.logs, eventName: "GameCreated" }) as unknown as { args: { gameId: bigint } }[];
     gameId = created.args.gameId;
@@ -251,6 +251,7 @@ async function learnRole(gameId: bigint, s: Seated) {
     publicClient.readContract({ address: GAME, abi: gameAbi, functionName: fn, args: [gameId, s.seat] }) as Promise<Hex>;
   const [roleH, maskH] = await Promise.all([read("roleHandle"), read("shadeMaskHandle")]);
   const out = await s.bot.decrypt([roleH, maskH]);
+  if (out[roleH] === undefined || out[roleH] === null) throw new Error("role not decryptable yet");
   s.mem.role = Number(out[roleH]);
   s.mem.shadeMask = Number(out[maskH] ?? 0);
   log(s.bot.label, `(private) my role is ${ROLE_NAMES[s.mem.role]}${s.mem.role === SHADE ? `, Shade mask ${s.mem.shadeMask.toString(2)}` : ""}`);
@@ -263,7 +264,8 @@ async function reveal(gameId: bigint, g: GameView, bot: BotWallet) {
     functionName: "getPendingHandles",
     args: [gameId],
   })) as Hex[];
-  if (!handles.length) return;
+  // A lagging RPC node can return an empty list right after the phase closed: that is not "done".
+  if (!handles.length) throw new Error("pending handles not visible yet");
   const r = await bot.publicDecrypt(handles, 6, (m) => log(bot.label, m));
   const fn = g.phase === Phase.NightReveal ? "resolveNight" : g.phase === Phase.DayReveal ? "resolveDay" : "finalizeGame";
   await bot.game(fn, [gameId, r.abiEncodedClearValues, r.decryptionProof]);
@@ -279,8 +281,9 @@ async function claimAll(gameId: bigint, g: GameView, seated: Seated[]) {
     args: [gameId],
   })) as number[];
   for (const s of seated) {
-    const team = Number(roles[s.seat]) === SHADE ? 2 : 1;
-    if (team !== g.winner) continue;
+    const role = Number(roles[s.seat]);
+    const won = role === JESTER ? g.jesterWon : (role === SHADE ? 2 : 1) === g.winner;
+    if (!won) continue;
     await s.bot.game("claim", [gameId]).then(
       () => log(s.bot.label, "claimed share of the pot"),
       (e) => log(s.bot.label, `claim: ${short(e)}`),

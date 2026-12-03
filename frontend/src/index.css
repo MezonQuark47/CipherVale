@@ -96,6 +96,10 @@ button {
   --tone: var(--bone);
   color: var(--bone);
 }
+.tone-gold {
+  --tone: #e0b65c;
+  color: #e0b65c;
+}
 
 /* ------------------------------------------------------------------ atmosphere */
 
@@ -1856,4 +1860,29 @@ input:focus {
   box-shadow:
     0 50px 90px -40px rgba(0, 0, 0, 0.95),
     0 0 80px -30px rgba(232, 131, 58, 0.35);
+}
+
+/* jester */
+.create label.toggle {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 0.6rem;
+  cursor: pointer;
+  color: var(--bone);
+}
+.create label.toggle input {
+  margin-top: 0.3rem;
+  accent-color: #e0b65c;
+}
+.tag.jester {
+  margin-left: 0.4rem;
+  color: #e0b65c;
+  border-color: rgba(224, 182, 92, 0.45);
+}
+.jester-note {
+  margin: -0.8rem 0 1.2rem;
+  color: #e0b65c;
+  font-family: "IM Fell English", serif;
+  font-style: italic;
+  font-size: 1.1rem;
 }

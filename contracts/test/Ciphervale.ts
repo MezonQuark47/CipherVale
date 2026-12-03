@@ -9,6 +9,7 @@ const VILLAGER = 0;
 const SHADE = 1;
 const ORACLE = 2;
 const WARDEN = 3;
+const JESTER = 4;
 const NO_SEAT = 255;
 
 enum Phase {
@@ -58,16 +59,16 @@ describe("Ciphervale", function () {
   // Helpers
   // -------------------------------------------------------------------------------------------
 
-  async function freeGame(n: number): Promise<{ id: bigint; players: HardhatEthersSigner[] }> {
+  async function freeGame(n: number, jester = false): Promise<{ id: bigint; players: HardhatEthersSigner[] }> {
     const players = signers.slice(0, n);
-    await (await game.connect(players[0]).createGame(8, NIGHT, DAY, ethers.ZeroAddress, 0)).wait();
+    await (await game.connect(players[0]).createGame(8, NIGHT, DAY, ethers.ZeroAddress, 0, jester)).wait();
     const id = await game.gameCount();
     for (const p of players.slice(1)) await (await game.connect(p).join(id)).wait();
     return { id, players };
   }
 
-  async function startedGame(n: number) {
-    const { id, players } = await freeGame(n);
+  async function startedGame(n: number, jester = false) {
+    const { id, players } = await freeGame(n, jester);
     await (await game.connect(players[0]).startGame(id)).wait();
     const roles = await decryptRoles(id, players);
     return { id, players, roles };
@@ -150,20 +151,20 @@ describe("Ciphervale", function () {
     });
 
     it("rejects invalid configs", async function () {
-      await expect(game.createGame(4, NIGHT, DAY, ethers.ZeroAddress, 0)).to.be.revertedWithCustomError(
+      await expect(game.createGame(4, NIGHT, DAY, ethers.ZeroAddress, 0, false)).to.be.revertedWithCustomError(
         game,
         "InvalidConfig",
       );
-      await expect(game.createGame(9, NIGHT, DAY, ethers.ZeroAddress, 0)).to.be.revertedWithCustomError(
+      await expect(game.createGame(9, NIGHT, DAY, ethers.ZeroAddress, 0, false)).to.be.revertedWithCustomError(
         game,
         "InvalidConfig",
       );
-      await expect(game.createGame(8, 10, DAY, ethers.ZeroAddress, 0)).to.be.revertedWithCustomError(
+      await expect(game.createGame(8, 10, DAY, ethers.ZeroAddress, 0, false)).to.be.revertedWithCustomError(
         game,
         "InvalidConfig",
       );
-      await expect(game.createGame(8, NIGHT, DAY, tokenAddr, 0)).to.be.revertedWithCustomError(game, "InvalidConfig");
-      await expect(game.createGame(8, NIGHT, DAY, ethers.ZeroAddress, FEE)).to.be.revertedWithCustomError(
+      await expect(game.createGame(8, NIGHT, DAY, tokenAddr, 0, false)).to.be.revertedWithCustomError(game, "InvalidConfig");
+      await expect(game.createGame(8, NIGHT, DAY, ethers.ZeroAddress, FEE, false)).to.be.revertedWithCustomError(
         game,
         "InvalidConfig",
       );
@@ -206,6 +207,25 @@ describe("Ciphervale", function () {
         expect(g.shadeCount).to.eq(shades);
       });
     }
+
+    for (const n of [5, 6, 8]) {
+      it(`deals exactly one Jester to ${n} players when the table includes one`, async function () {
+        const { roles } = await startedGame(n, true);
+        const shades = n >= 7 ? 2 : 1;
+        expect(seatsWith(roles, SHADE).length).to.eq(shades);
+        expect(seatsWith(roles, ORACLE).length).to.eq(1);
+        expect(seatsWith(roles, WARDEN).length).to.eq(1);
+        expect(seatsWith(roles, JESTER).length).to.eq(1);
+        expect(seatsWith(roles, VILLAGER).length).to.eq(n - shades - 3);
+      });
+    }
+
+    it("never deals a Jester when the table does not include one", async function () {
+      for (let i = 0; i < 3; i++) {
+        const { roles } = await startedGame(8);
+        expect(roles).to.not.include(JESTER);
+      }
+    });
 
     it("gives Shades the mask of their team and everyone else zero", async function () {
       const { id, players, roles } = await startedGame(8);
@@ -592,10 +612,10 @@ describe("Ciphervale", function () {
       ).wait();
     }
 
-    async function paidGame(n: number, amounts?: bigint[]) {
+    async function paidGame(n: number, amounts?: bigint[], jester = false) {
       const players = signers.slice(0, n);
       for (const p of players) await (await token.connect(p).faucet()).wait();
-      await (await game.connect(players[0]).createGame(8, NIGHT, DAY, tokenAddr, FEE)).wait();
+      await (await game.connect(players[0]).createGame(8, NIGHT, DAY, tokenAddr, FEE, jester)).wait();
       const id = await game.gameCount();
       for (let i = 0; i < n; i++) await payJoin(id, players[i], amounts?.[i] ?? FEE);
       return { id, players };
@@ -686,6 +706,85 @@ describe("Ciphervale", function () {
       await game.connect(payer).claim(id);
       expect((await balanceOf(payer)) - before).to.eq((FEE * 4n) / 4n);
     });
+
+    it("the banished Jester wins and shares the pot with the winning team", async function () {
+      const n = 6;
+      const { id, players } = await paidGame(n, undefined, true);
+      await game.connect(players[0]).startGame(id);
+      const roles = await decryptRoles(id, players);
+      const jester = roles.indexOf(JESTER);
+      const shade = roles.indexOf(SHADE);
+      const warden = roles.indexOf(WARDEN);
+      expect(jester).to.be.greaterThanOrEqual(0);
+
+      // Night 1: the Warden shields the Shade's target, nobody dies.
+      await night(id, players, nightPlan(roles, range(n), warden, warden, shade));
+      await game.closeNight(id);
+      await resolveNight(id);
+
+      // Day 1: the village banishes the Jester. The Jester wins, the game goes on.
+      const all: Record<number, number> = {};
+      for (let s = 0; s < n; s++) all[s] = jester;
+      await day(id, players, all);
+      await game.closeDay(id);
+      const r = await reveal(id);
+      await expect(game.resolveDay(id, r.cleartexts, r.proof))
+        .to.emit(game, "JesterWon")
+        .withArgs(id, 1, jester);
+      const g = await game.getGame(id);
+      expect(g.jesterWon).to.eq(true);
+      expect(g.phase).to.eq(Phase.Night);
+
+      // Night 2 quiet, Day 2 the village banishes the Shade and wins.
+      const alive = range(n).filter((s) => s !== jester);
+      const villager = roles.findIndex((rl) => rl === VILLAGER);
+      await night(id, players, nightPlan(roles, alive, villager, villager, villager));
+      await game.closeNight(id);
+      await resolveNight(id);
+      const votes: Record<number, number> = {};
+      for (const s of alive) votes[s] = shade;
+      await day(id, players, votes);
+      await game.closeDay(id);
+      await resolveDay(id);
+      const fin = await reveal(id);
+      await game.finalizeGame(id, fin.cleartexts, fin.proof);
+
+      const end = await game.getGame(id);
+      expect(end.winner).to.eq(Team.Village);
+      expect(end.winnerCount).to.eq(n - 1); // 4 villagers' side + the Jester
+      const before = await balanceOf(players[jester]);
+      await game.connect(players[jester]).claim(id);
+      expect((await balanceOf(players[jester])) - before).to.eq((FEE * BigInt(n)) / BigInt(n - 1));
+      await expect(game.connect(players[shade]).claim(id)).to.be.revertedWithCustomError(game, "NotWinner");
+    });
+
+    it("a Jester killed at night does not win", async function () {
+      const n = 6;
+      const { id, players } = await paidGame(n, undefined, true);
+      await game.connect(players[0]).startGame(id);
+      const roles = await decryptRoles(id, players);
+      const jester = roles.indexOf(JESTER);
+      const shade = roles.indexOf(SHADE);
+      const oracle = roles.indexOf(ORACLE);
+
+      await night(id, players, nightPlan(roles, range(n), jester, oracle, shade));
+      await game.closeNight(id);
+      const r = await reveal(id);
+      await expect(game.resolveNight(id, r.cleartexts, r.proof))
+        .to.emit(game, "PlayerDied")
+        .withArgs(id, 1, jester, JESTER, true);
+      expect((await game.getGame(id)).jesterWon).to.eq(false);
+
+      const votes: Record<number, number> = {};
+      for (const s of range(n).filter((x) => x !== jester)) votes[s] = shade;
+      await day(id, players, votes);
+      await game.closeDay(id);
+      await resolveDay(id);
+      const fin = await reveal(id);
+      await game.finalizeGame(id, fin.cleartexts, fin.proof);
+      expect((await game.getGame(id)).winnerCount).to.eq(n - 2);
+      await expect(game.connect(players[jester]).claim(id)).to.be.revertedWithCustomError(game, "NotWinner");
+    });
   });
 
   // -------------------------------------------------------------------------------------------
@@ -711,7 +810,7 @@ describe("Ciphervale", function () {
     });
 
     it("every FHE-heavy transaction stays under the Sepolia HCU limits", async function () {
-      const { id, players } = await freeGame(8);
+      const { id, players } = await freeGame(8, true); // worst case: Jester enabled
       await measure("startGame", game.connect(players[0]).startGame(id));
       const roles = await decryptRoles(id, players);
 

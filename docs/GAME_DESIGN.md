@@ -18,8 +18,11 @@ the fallen.
 | 1 | Shade | Shades | Votes for a victim. Shades see who their fellow Shades are |
 | 2 | Oracle | Village | Inspects one player; privately learns "Shade / not Shade" |
 | 3 | Warden | Village | Protects one player (self allowed, never the same seat two nights in a row); a protected victim survives |
+| 4 | Jester (optional) | Neutral | Submits a decoy. Wins if the village banishes them by day; the game then goes on and the Jester is counted among the winners |
 
-Player count 5–8. Shades: 1 for 5–6 players, 2 for 7–8. Always 1 Oracle and 1 Warden.
+Player count 5–8. Shades: 1 for 5–6 players, 2 for 7–8. Always 1 Oracle and 1 Warden. The host may add a Jester
+(dealt in place of one villager). The Jester's whole game depends on confidentiality: if their role were visible,
+nobody would ever banish them.
 
 ## Round flow
 

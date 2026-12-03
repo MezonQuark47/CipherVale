@@ -1,5 +1,5 @@
 import type { Address } from "viem";
-import { NO_SEAT, Phase, ROLES, aliveSeats, hasActed, isAlive, shortAddr, type GameView } from "../../lib/game";
+import { NO_SEAT, Phase, ROLES, ROLE_TONE, aliveSeats, hasActed, isAlive, shortAddr, type GameView } from "../../lib/game";
 import type { TalkMessage } from "../../lib/talk";
 import { Grave, RoleEmblem, Villager, lookFor } from "./Avatar";
 import { Scene, seatPosition } from "./Scene";
@@ -115,7 +115,7 @@ export function Village(props: {
             {!empty && (
               <span className="plate">
                 <b>{s + 1}</b> {isMe ? "You" : shortAddr(players[s])}
-                {role !== null && <em className={`tone-${["bone", "wax", "frost", "moss"][role]}`}>{ROLES[role].name}</em>}
+                {role !== null && <em className={`tone-${ROLE_TONE[role] ?? "bone"}`}>{ROLES[role].name}</em>}
               </span>
             )}
             {kin && <span className="badge kin">kin</span>}

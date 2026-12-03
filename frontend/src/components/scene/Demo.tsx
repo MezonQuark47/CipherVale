@@ -54,6 +54,8 @@ export function DemoVillage() {
     deadline: now + (cycle - elapsed),
     entryFee: 0n,
     token: "0x0000000000000000000000000000000000000000",
+    withJester: true,
+    jesterWon: false,
   };
   const [seat, text] = LINES[line];
   const talk: TalkMessage[] = [{ id: String(line), at: now, seat, address: PLAYERS[seat], text }];

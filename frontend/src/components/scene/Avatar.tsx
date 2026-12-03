@@ -136,7 +136,7 @@ export function Grave({ role, size = 92 }: { role: number | null; size?: number 
   );
 }
 
-const ROLE_COLORS = ["#e9e1cf", "#ff6b62", "#94bdd6", "#7fa585"];
+const ROLE_COLORS = ["#e9e1cf", "#ff6b62", "#94bdd6", "#7fa585", "#e0b65c"];
 
 /** Original emblems for the four roles (drawn on a 100x100 box). */
 export function RoleEmblem({ role, mono = false, size }: { role: number; mono?: boolean; size?: number }) {
@@ -168,6 +168,22 @@ export function RoleEmblem({ role, mono = false, size }: { role: number; mono?: 
               <rect x="47" y="46" width="6" height="28" rx="2" />
               <rect x="53" y="62" width="9" height="5" />
               <rect x="53" y="69" width="6" height="5" />
+            </g>
+          </g>
+        );
+      case 4: // Jester: a grinning half-mask under a three-pointed cap
+        return (
+          <g>
+            <path d="M18 46 C20 22 34 14 50 14 C66 14 80 22 82 46 Z" fill={c} opacity=".35" />
+            <path d="M50 16 L30 4 L36 30 Z M50 16 L50 2 L58 28 Z M50 16 L72 6 L64 30 Z" fill={c} />
+            <circle cx="30" cy="4" r="4" fill={c} />
+            <circle cx="50" cy="2" r="4" fill={c} />
+            <circle cx="72" cy="6" r="4" fill={c} />
+            <path d="M22 44 C22 74 38 92 50 92 C62 92 78 74 78 44 Z" fill={c} />
+            <g fill="#141824">
+              <path d="M32 54 Q38 48 44 54 Q38 58 32 54Z" />
+              <path d="M56 54 Q62 48 68 54 Q62 58 56 54Z" />
+              <path d="M34 68 Q50 84 66 68 Q50 76 34 68Z" />
             </g>
           </g>
         );
