@@ -271,6 +271,82 @@ describe("Ciphervale", function () {
       expect((await game.getGame(id)).aliveMask).to.eq(0b11111);
     });
 
+    async function abstainDay(id: bigint, players: HardhatEthersSigner[]) {
+      const mask = Number((await game.getGame(id)).aliveMask);
+      const votes: Record<number, number> = {};
+      for (let s = 0; s < players.length; s++) if (mask & (1 << s)) votes[s] = 254;
+      await day(id, players, votes);
+      await game.closeDay(id);
+      await resolveDay(id);
+    }
+
+    it("does not let the Warden shield the same seat two nights in a row", async function () {
+      const { id, players, roles } = await startedGame(5);
+      const target = roles.indexOf(VILLAGER);
+      const warden = roles.indexOf(WARDEN);
+
+      // Night 1: shielded, survives.
+      await night(id, players, nightPlan(roles, range(5), target, target, warden));
+      await game.closeNight(id);
+      const r1 = await reveal(id);
+      await expect(game.resolveNight(id, r1.cleartexts, r1.proof)).to.emit(game, "NobodyDied");
+      await abstainDay(id, players);
+
+      // Night 2: same shield again has no effect, the target falls. Nothing reverted.
+      await night(id, players, nightPlan(roles, range(5), target, target, warden));
+      await game.closeNight(id);
+      const r2 = await reveal(id);
+      await expect(game.resolveNight(id, r2.cleartexts, r2.proof))
+        .to.emit(game, "PlayerDied")
+        .withArgs(id, 2, target, VILLAGER, true);
+    });
+
+    it("lets the Warden shield a seat again after shielding someone else in between", async function () {
+      const { id, players, roles } = await startedGame(5);
+      const [a, b] = seatsWith(roles, VILLAGER);
+      const oracle = roles.indexOf(ORACLE);
+
+      for (const [round, guard] of [
+        [1, a],
+        [2, b],
+        [3, a],
+      ] as const) {
+        await night(id, players, nightPlan(roles, range(5), guard, guard, oracle));
+        await game.closeNight(id);
+        const r = await reveal(id);
+        await expect(game.resolveNight(id, r.cleartexts, r.proof), `night ${round}`).to.emit(game, "NobodyDied");
+        if (round < 3) await abstainDay(id, players);
+      }
+    });
+
+    it("lets the Warden shield the same seat again after a night without shielding", async function () {
+      const { id, players, roles } = await startedGame(5);
+      const target = roles.indexOf(VILLAGER);
+      const warden = roles.indexOf(WARDEN);
+      const shade = roles.indexOf(SHADE);
+
+      await night(id, players, nightPlan(roles, range(5), target, target, warden));
+      await game.closeNight(id);
+      await resolveNight(id);
+      await abstainDay(id, players);
+
+      // Night 2: the Warden does not act at all; the Shade does not vote either.
+      const plan = nightPlan(roles, range(5), target, target, warden);
+      delete plan[warden];
+      delete plan[shade];
+      await night(id, players, plan);
+      await time.increase(NIGHT + 1);
+      await game.closeNight(id);
+      await resolveNight(id);
+      await abstainDay(id, players);
+
+      // Night 3: shielding the same seat works again.
+      await night(id, players, nightPlan(roles, range(5), target, target, warden));
+      await game.closeNight(id);
+      const r = await reveal(id);
+      await expect(game.resolveNight(id, r.cleartexts, r.proof)).to.emit(game, "NobodyDied");
+    });
+
     it("gives the Oracle a private, correct insight and everyone else false", async function () {
       const { id, players, roles } = await startedGame(6);
       const shade = roles.indexOf(SHADE);

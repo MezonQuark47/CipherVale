@@ -17,6 +17,7 @@ export type Memory = {
   inspected: Map<number, boolean>; // Oracle: seat -> is Shade
   lastInspect?: { round: number; seat: number };
   suspicion: Map<number, number>; // seat -> how often others accused it
+  lastGuard?: { round: number; seat: number }; // Warden: last shield (cannot repeat two nights in a row)
 };
 
 export function newMemory(): Memory {
@@ -37,8 +38,14 @@ export function nightTarget(m: Memory, me: number, alive: number[], gameId: bigi
       // Kill the Oracle-looking player first: whoever is most trusted (least suspected).
       return pick(prey, gameId, round, 0xdead);
     }
-    case WARDEN:
-      return Math.random() < 0.35 ? me : pick(others, gameId, round, me, Date.now());
+    case WARDEN: {
+      // The contract ignores a shield on the same seat as last night, so never repeat it.
+      const banned = m.lastGuard && m.lastGuard.round === round - 1 ? m.lastGuard.seat : -1;
+      const choices = alive.filter((s) => s !== banned);
+      const seat = choices.includes(me) && Math.random() < 0.35 ? me : pick(choices.filter((s) => s !== me).length ? choices.filter((s) => s !== me) : choices, gameId, round, me, Date.now());
+      if (!m.lastGuard || m.lastGuard.round !== round) m.lastGuard = { round, seat };
+      return m.lastGuard.seat;
+    }
     case ORACLE: {
       const unknown = others.filter((s) => !m.inspected.has(s));
       return pick(unknown.length ? unknown : others, gameId, round, me);

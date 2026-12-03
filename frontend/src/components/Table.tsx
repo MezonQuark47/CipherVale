@@ -18,7 +18,9 @@ import {
   useChronicle,
   useFhe,
   useGame,
+  readGuard,
   useGameTx,
+  writeGuard,
   useNow,
   type ChronicleEntry,
   type GameView,
@@ -75,6 +77,7 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
             now={now}
             selectable={canChoose(game, me, secrets.state.role)}
             talk={talk.messages}
+            blocked={secrets.state.role === 3 && game.phase === Phase.Night ? readGuard(id, address, game.round - 1) : null}
           />
         </section>
         <aside className="side">
@@ -373,14 +376,16 @@ function ActionPanel(props: {
     });
     if (hash) setSentIn(phaseKey);
     if (hash && fn === "submitNightAction" && role === 2) onSealedVision(game.round, target);
+    if (hash && fn === "submitNightAction" && role === 3) writeGuard(game.id, address, game.round, target);
     setSelected(null);
   };
 
+  const [attempt, setAttempt] = useState(0);
   const unsealVerdict = async () => {
     const fn = game.phase === Phase.NightReveal ? "resolveNight" : game.phase === Phase.DayReveal ? "resolveDay" : "finalizeGame";
     await run(fn, [], async () => {
       tx.setStep("decrypting");
-      const r = await publicDecrypt(pending);
+      const r = await publicDecrypt(pending, (n) => setAttempt(n));
       return [game.id, r.abiEncodedClearValues, r.decryptionProof];
     });
   };
@@ -390,6 +395,7 @@ function ActionPanel(props: {
       {tx.busy && (
         <p className="status">
           <span className="spinner" /> {STEP_LABEL[tx.step]}
+          {tx.step === "decrypting" && attempt > 1 && ` (try ${attempt})`}
         </p>
       )}
       {tx.error && <p className="error">{tx.error}</p>}

@@ -1576,6 +1576,13 @@ input:focus {
 .badge.clear {
   color: var(--moss);
 }
+.badge.rested {
+  color: var(--frost);
+  top: auto;
+  bottom: -18px;
+  right: auto;
+  white-space: nowrap;
+}
 .badge.fell {
   color: var(--dim);
   top: auto;

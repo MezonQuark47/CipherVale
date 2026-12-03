@@ -11,6 +11,7 @@ were public.
 | Night target (input) | `externalEuint8` | nobody | Shade victims, Warden shields and Oracle inspections reveal roles |
 | `_tally[seat]` (night) | `euint8` | nobody | Shade vote counts reveal who the Shades targeted |
 | `_guarded[seat]` | `ebool` | nobody | Shades would avoid the shielded seat and learn who the Warden is |
+| `_lastGuard`, `_nextGuard` | `euint8` | nobody | Would reveal whom the Warden protects. A repeated shield is ignored homomorphically instead of reverting, because a revert would expose the Warden |
 | `_insight[round][seat]` | `ebool` | only that seat; true only for the Oracle that saw a Shade | Shades would know they were found |
 | Day ballot (input) + `_tally` (day) | `euint8` | nobody | Bandwagoning, retaliation, and Shades steering visible votes |
 | `_paid[seat]` | `ebool` | nobody | Leaks whether a player's balance covered the fee |

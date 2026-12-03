@@ -1,7 +1,11 @@
 // Off-chain table talk for bots, same protocol as the web app (frontend/src/lib/talk.ts).
 import { finalizeEvent, generateSecretKey } from "nostr-tools/pure";
-import { SimplePool } from "nostr-tools/pool";
+import { SimplePool, useWebSocketImplementation } from "nostr-tools/pool";
+import WebSocket from "ws";
 import { GAME } from "./config.js";
+
+// Node's built-in WebSocket recurses forever when a relay refuses the connection; use `ws` instead.
+useWebSocketImplementation(WebSocket);
 
 export const TALK_RELAYS = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net"];
 export const TALK_KIND = 4242;

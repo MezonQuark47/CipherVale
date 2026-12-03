@@ -2,8 +2,8 @@
   "chainId": 11155111,
   "network": "sepolia",
   "Ciphervale": {
-    "address": "0xDC13B5D61Dbc9Aac005C9646F8ec0E471715D357",
-    "deployBlock": 12263604,
+    "address": "0x5eBe27B71Bbf11bf47d73Daf52961859AB4c4AcB",
+    "deployBlock": 12264519,
     "abi": [
       {
         "inputs": [],

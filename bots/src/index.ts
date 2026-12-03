@@ -66,11 +66,17 @@ async function joinAll(gameId: bigint, bots: BotWallet[], fee: bigint) {
     bots.map(async (b) => {
       const seat = await seatOf(gameId, b);
       if (seat !== NO_SEAT) return log(b.label, `already in seat ${seat + 1}`);
-      if (fee > 0n) {
-        await b.faucet().catch((e) => log(b.label, `faucet skipped: ${short(e)}`));
-        await b.payJoin(gameId, fee);
-      } else {
-        await b.game("join", [gameId]);
+      if (fee > 0n) await b.faucet().catch((e) => log(b.label, `faucet skipped: ${short(e)}`));
+      // A lagging RPC node may not know a just-created table yet (WrongPhase 1, 0): retry briefly.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          if (fee > 0n) await b.payJoin(gameId, fee);
+          else await b.game("join", [gameId]);
+          break;
+        } catch (e) {
+          if (attempt >= 6 || !/WrongPhase/.test(String((e as Error)?.message))) throw e;
+          await sleep(3000);
+        }
       }
       log(b.label, `joined game #${gameId}`);
     }),
@@ -258,7 +264,7 @@ async function reveal(gameId: bigint, g: GameView, bot: BotWallet) {
     args: [gameId],
   })) as Hex[];
   if (!handles.length) return;
-  const r = await bot.publicDecrypt(handles);
+  const r = await bot.publicDecrypt(handles, 6, (m) => log(bot.label, m));
   const fn = g.phase === Phase.NightReveal ? "resolveNight" : g.phase === Phase.DayReveal ? "resolveDay" : "finalizeGame";
   await bot.game(fn, [gameId, r.abiEncodedClearValues, r.decryptionProof]);
   log(bot.label, `${fn}: KMS-signed result verified onchain`);

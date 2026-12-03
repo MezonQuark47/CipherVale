@@ -75,7 +75,7 @@ export async function readGame(gameId: bigint): Promise<GameView> {
 export class BotWallet {
   readonly account;
   readonly wallet: WalletClient;
-  readonly sdk: ZamaSDK;
+  sdk: ZamaSDK;
   private permitted = false;
 
   constructor(
@@ -84,6 +84,10 @@ export class BotWallet {
   ) {
     this.account = mnemonicToAccount(mnemonic(), { addressIndex: index });
     this.wallet = createWalletClient({ account: this.account, chain: sepolia, transport: http(RPC_URL) });
+    this.sdk = this.newSdk();
+  }
+
+  private newSdk() {
     const config = createConfig({
       chains: [sepoliaFhe],
       publicClient,
@@ -91,7 +95,18 @@ export class BotWallet {
       relayers: { [sepoliaFhe.id]: node() },
       storage: memoryStorage,
     });
-    this.sdk = new ZamaSDK(config);
+    return new ZamaSDK(config);
+  }
+
+  /** A long-lived SDK instance can get stuck on relayer calls; start a clean one. */
+  private resetSdk() {
+    try {
+      this.sdk.dispose();
+    } catch {
+      /* ignore */
+    }
+    this.sdk = this.newSdk();
+    this.permitted = false;
   }
 
   get address(): Address {
@@ -136,18 +151,25 @@ export class BotWallet {
     return this.sdk.decryption.decryptValues(live.map((h) => ({ encryptedValue: h, contractAddress: GAME })));
   }
 
-  /** Public decryption, retried while the coprocessor is still computing freshly produced handles. */
-  async publicDecrypt(handles: Hex[], attempts = 8) {
+  /**
+   * Public decryption of a verdict. A healthy relayer answers in ~4s, so each attempt gets 20s;
+   * after a failure the SDK instance is rebuilt (a long-lived one was seen to hang), then we retry.
+   */
+  async publicDecrypt(handles: Hex[], attempts = 6, log?: (msg: string) => void) {
     for (let i = 1; ; i++) {
+      const started = Date.now();
       try {
-        // A relayer request can hang without an answer; give each attempt a hard deadline.
-        return await Promise.race([
+        const r = await Promise.race([
           this.sdk.decryption.decryptPublicValues(handles),
-          new Promise<never>((_, reject) => setTimeout(() => reject(new Error("public decryption timed out")), 45_000)),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timed out after 20s")), 20_000)),
         ]);
+        log?.(`verdict decrypted in ${((Date.now() - started) / 1000).toFixed(1)}s (attempt ${i})`);
+        return r;
       } catch (e) {
+        log?.(`verdict attempt ${i} failed: ${String((e as Error)?.message ?? e).slice(0, 140)}`);
         if (i >= attempts) throw e;
-        await new Promise((r) => setTimeout(r, 4000 * i));
+        this.resetSdk();
+        await new Promise((r) => setTimeout(r, 2000));
       }
     }
   }

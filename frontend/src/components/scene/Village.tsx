@@ -34,8 +34,10 @@ export function Village(props: {
   selectable: boolean;
   now: number;
   talk: TalkMessage[];
+  /** Seat the player may not pick (the Warden's shield from last night). */
+  blocked?: number | null;
 }) {
-  const { game, players, revealed, me, secrets, selected, onSelect, selectable, now, talk } = props;
+  const { game, players, revealed, me, secrets, selected, onSelect, selectable, now, talk, blocked } = props;
   const lobby = game.phase === Phase.Lobby;
   const count = lobby ? game.maxPlayers : game.playerCount;
   const night = game.phase === Phase.Night || game.phase === Phase.NightReveal;
@@ -71,7 +73,8 @@ export function Village(props: {
         const kin = (kinMask & (1 << s)) !== 0 && !isMe;
         const vision = visions.get(s);
         const lit = !empty && !dead && timed && hasActed(game, s);
-        const pickable = selectable && !empty && !dead;
+        const isBlocked = blocked !== null && blocked !== undefined && blocked === s && !dead;
+        const pickable = selectable && !empty && !dead && !isBlocked;
         const bubble = bubbles.get(s);
 
         const classes = [
@@ -116,6 +119,7 @@ export function Village(props: {
               </span>
             )}
             {kin && <span className="badge kin">kin</span>}
+            {isBlocked && <span className="badge rested">shielded last night</span>}
             {vision !== undefined && role === null && <span className={`badge ${vision ? "shade" : "clear"}`}>{vision ? "Shade" : "clear"}</span>}
             {dead && s === game.lastVictim && <span className="badge fell">fell</span>}
             {dead && s === game.lastBanished && <span className="badge fell">banished</span>}

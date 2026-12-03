@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useZamaSDK } from "@zama-fhe/react-sdk";
+import { ZamaSDK } from "@zama-fhe/sdk";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BaseError, ContractFunctionRevertedError, encodeAbiParameters, type Address, type Hex } from "viem";
 import { useAccount, useConnection, usePublicClient, useReadContracts, useSwitchChain, useWriteContract } from "wagmi";
 import { sepolia } from "wagmi/chains";
-import { DEPLOY_BLOCK, GAME, GAME_ABI, TOKEN, TOKEN_ABI } from "../config";
+import { DEPLOY_BLOCK, GAME, GAME_ABI, TOKEN, TOKEN_ABI, zamaConfig } from "../config";
 
 /**
  * The wallet may sit on any network (e.g. BNB Chain). Before anything is signed we move it to
@@ -48,7 +49,11 @@ export const NIGHT_VERB: Record<number, { verb: string; cta: string; help: strin
   0: { verb: "Keep vigil", cta: "Seal my vigil", help: "Villagers send a decoy so the chain cannot tell roles apart. Pick anyone." },
   1: { verb: "Mark a victim", cta: "Seal the mark", help: "The seat with most Shade marks falls at dawn (ties: lowest seat)." },
   2: { verb: "Inspect a soul", cta: "Seal my vision", help: "You alone will learn whether this seat is a Shade." },
-  3: { verb: "Shield a villager", cta: "Seal my shield", help: "If the Shades mark this seat tonight, it survives. You may shield yourself." },
+  3: {
+    verb: "Shield a villager",
+    cta: "Seal my shield",
+    help: "If the Shades mark this seat tonight, it survives. You may shield yourself, but never the same seat two nights in a row.",
+  },
 };
 
 export type GameView = {
@@ -369,19 +374,32 @@ export function useFhe() {
   );
 
   // Freshly computed handles need a few seconds before the KMS can decrypt them, so retry with backoff.
+  /**
+   * Public decryption of a verdict. A healthy relayer answers in ~4s, so each attempt gets 20s.
+   * A long-lived SDK instance was seen to hang on this call, so retries use a fresh instance.
+   */
   const publicDecrypt = useCallback(
-    async (handles: Hex[], attempts = 8) => {
-      for (let i = 1; ; i++) {
-        try {
-          // A relayer request can hang without an answer; give each attempt a hard deadline.
-          return await Promise.race([
-            sdk.decryption.decryptPublicValues(handles),
-            new Promise<never>((_, reject) => setTimeout(() => reject(new Error("The verdict took too long. Retrying…")), 45_000)),
-          ]);
-        } catch (e) {
-          if (i >= attempts) throw e;
-          await new Promise((r) => setTimeout(r, 4000 * i));
+    async (handles: Hex[], onAttempt?: (attempt: number) => void, attempts = 5) => {
+      let client: ZamaSDK = sdk;
+      let fresh: ZamaSDK | null = null;
+      try {
+        for (let i = 1; ; i++) {
+          onAttempt?.(i);
+          try {
+            return await Promise.race([
+              client.decryption.decryptPublicValues(handles),
+              new Promise<never>((_, reject) => setTimeout(() => reject(new Error("The verdict took too long.")), 20_000)),
+            ]);
+          } catch (e) {
+            if (i >= attempts) throw e;
+            fresh?.dispose();
+            fresh = new ZamaSDK(zamaConfig);
+            client = fresh;
+            await new Promise((r) => setTimeout(r, 1500));
+          }
         }
+      } finally {
+        fresh?.dispose();
       }
     },
     [sdk],
@@ -391,3 +409,30 @@ export function useFhe() {
 }
 
 export const joinData = (gameId: bigint) => encodeAbiParameters([{ type: "uint256" }], [gameId]);
+
+// ---------------------------------------------------------------------------------------------
+// Warden memory: the Warden's own browser remembers whom it shielded, so the seat shielded
+// last night can be blocked in the UI (the contract silently ignores a repeated shield).
+// ---------------------------------------------------------------------------------------------
+
+const guardKey = (gameId: bigint, address: string | undefined, round: number) => `cv:guard:${GAME}:${gameId}:${address}:${round}`;
+
+export function readGuard(gameId: bigint, address: string | undefined, round: number): number | null {
+  try {
+    const v = localStorage.getItem(guardKey(gameId, address, round));
+    return v === null ? null : Number(v);
+  } catch {
+    return null;
+  }
+}
+
+/** Stores the shield that actually took effect tonight (a repeat of last night counts as none). */
+export function writeGuard(gameId: bigint, address: string | undefined, round: number, target: number) {
+  const blocked = readGuard(gameId, address, round - 1);
+  const effective = blocked !== null && blocked === target ? NO_SEAT : target;
+  try {
+    localStorage.setItem(guardKey(gameId, address, round), String(effective));
+  } catch {
+    /* storage unavailable */
+  }
+}

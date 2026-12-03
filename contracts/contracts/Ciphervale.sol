@@ -84,6 +84,10 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
     mapping(uint256 gameId => mapping(uint8 seat => euint8)) private _shadeMask;
     mapping(uint256 gameId => mapping(uint8 seat => euint8)) private _tally;
     mapping(uint256 gameId => mapping(uint8 seat => ebool)) private _guarded;
+    /// @dev Seat the Warden effectively shielded last night (NO_SEAT if none), and the one being chosen tonight.
+    /// The Warden cannot shield the same seat two nights in a row; a repeated choice silently has no effect.
+    mapping(uint256 gameId => euint8) private _lastGuard;
+    mapping(uint256 gameId => euint8) private _nextGuard;
     mapping(uint256 gameId => mapping(uint16 round => mapping(uint8 seat => ebool))) private _insight;
 
     // Stakes (ERC-7984)
@@ -312,6 +316,12 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         euint8 myRole = _role[gameId][me];
         ebool iAmShade = _isShade[gameId][me];
         ebool iAmWarden = FHE.eq(myRole, WARDEN);
+        // Shielding the seat shielded last night has no effect (no revert: that would expose the Warden).
+        ebool freshGuard = FHE.ne(target, _lastGuard[gameId]);
+        ebool guarding = FHE.and(iAmWarden, freshGuard);
+        euint8 nextGuard = FHE.select(iAmWarden, FHE.select(freshGuard, target, FHE.asEuint8(NO_SEAT)), _nextGuard[gameId]);
+        FHE.allowThis(nextGuard);
+        _nextGuard[gameId] = nextGuard;
         ebool sawShade = FHE.asEbool(false);
 
         for (uint8 s = 0; s < g.playerCount; s++) {
@@ -322,7 +332,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
             FHE.allowThis(tally);
             _tally[gameId][s] = tally;
 
-            ebool guarded = FHE.or(_guarded[gameId][s], FHE.and(iAmWarden, hit));
+            ebool guarded = FHE.or(_guarded[gameId][s], FHE.and(guarding, hit));
             FHE.allowThis(guarded);
             _guarded[gameId][s] = guarded;
 
@@ -578,7 +588,18 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
     }
 
     function _beginNight(uint256 gameId, Game storage g) private {
-        if (g.round == 0) g.round = 1;
+        if (g.round == 0) {
+            g.round = 1;
+            euint8 none = FHE.asEuint8(NO_SEAT);
+            FHE.allowThis(none);
+            _lastGuard[gameId] = none;
+        } else {
+            // Last night's effective shield becomes the seat that cannot be shielded tonight.
+            _lastGuard[gameId] = _nextGuard[gameId];
+        }
+        euint8 unset = FHE.asEuint8(NO_SEAT);
+        FHE.allowThis(unset);
+        _nextGuard[gameId] = unset;
         _resetTallies(gameId, g, true);
         g.phase = Phase.Night;
         g.deadline = uint64(block.timestamp) + g.nightSeconds;
