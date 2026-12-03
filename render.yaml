@@ -1,0 +1,22 @@
+# Render Blueprint for the Ciphervale bot service (free plan).
+# Bots are ordinary player wallets: each one only decrypts its own role. They never decide outcomes.
+services:
+  - type: web
+    name: ciphervale-bots
+    runtime: node
+    plan: free
+    rootDir: bots
+    buildCommand: npm ci
+    startCommand: npm run serve
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: SEPOLIA_RPC_URL
+        value: https://ethereum-sepolia-rpc.publicnode.com
+      # Test-only mnemonic for the bot wallets (HD indices 1..7). Never a wallet with real funds.
+      - key: MNEMONIC
+        sync: false
+      # Comma-separated origins allowed to call /fill, e.g. https://ciphervale.vercel.app
+      - key: ALLOWED_ORIGINS
+        sync: false

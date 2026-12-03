@@ -1,11 +1,14 @@
 # Ciphervale
 
+[![CI](https://github.com/mezonquark47/ciphervale/actions/workflows/ci.yml/badge.svg)](https://github.com/mezonquark47/ciphervale/actions/workflows/ci.yml)
+
 **A hidden-role social deduction game where nobody — not the host, not a server, not even the
 developers — knows who the killers are.**
 
 Roles are dealt inside the contract from onchain FHE randomness, every night action and every
 day ballot is encrypted, and the contract resolves the village in the dark. Only the outcome of
-each phase is ever decrypted, and that decryption is verified onchain.
+each phase is ever decrypted, and that decryption is verified onchain. When the game ends, the
+whole night log is unsealed and verified, so anyone can replay exactly what happened.
 
 Built on the Zama Protocol (FHEVM) · deployed on Sepolia.
 
@@ -14,26 +17,39 @@ Built on the Zama Protocol (FHEVM) · deployed on Sepolia.
 - Live demo: _TBD_
 - Video: _TBD_
 
+## Highlights
+
+- **Nobody knows the roles.** Dealt from `FHE.randEuint32` inside the contract; each player can decrypt only their own.
+- **Every night action looks the same.** All living players send one encrypted target; villagers' decoys are discarded homomorphically, so transactions reveal nothing.
+- **Secret ballots.** Votes are tallied encrypted; only "who was banished, and their role" is opened.
+- **Verified verdicts.** Every opened value is checked onchain with `FHE.checkSignatures`.
+- **Full replay after the game.** All night actions become publicly decryptable at the end and the log is verified onchain ("What happened in the dark").
+- **Private notices** (Zama's encrypted error-code pattern): a Warden repeating a shield, or a player whose entry fee was refunded, is told privately instead of a revert that would leak their role.
+- **ERC-7984 stakes.** Optional confidential VALE entry fee; winners split an encrypted pot.
+- **Optional Jester** (host's choice): wins if the village banishes them by day.
+- **Playable alone.** "Fill with bots" seats bot players that only know their own role.
+- **Illustrated village**, original lantern-bearer avatars, story moments, ambient sound, nicknames and rematches.
+
 ## How to play
 
-1. Connect a wallet on Sepolia and open a table (5–8 seats, optional confidential VALE entry fee),
-   or join one from the list. Empty seats can be filled with bot players.
-2. The host begins. Roles are dealt: **Shades** (1 or 2), one **Oracle**, one **Warden**, the rest
-   **Villagers**. Click the wax seal to decrypt your own role. Shades also see their kin.
+1. Connect a wallet on Sepolia and open a table (5–8 seats, optional VALE fee, optional Jester), or join one.
+   Short on players? Press **Fill with bots**.
+2. The host begins. Roles are dealt: **Shades** (1 or 2), one **Oracle**, one **Warden**, optionally a
+   **Jester**, the rest **Villagers**. Click the wax seal to decrypt your own role. Shades also see their kin.
 3. **Night** — every living player seals one target:
-   - Shade: mark a victim · Warden: shield a player (not the same seat two nights in a row) · Oracle: inspect a player · Villager and Jester: a decoy.
-   - Optional **Jester** (host's choice): a neutral player who wins if the village banishes them by day; the game then goes on.
-4. **Dawn** — anyone unseals the verdict: who fell (unless shielded) and their role.
-5. **Day** — talk at the table (instant off-chain chat, no wallet prompt), then cast a **secret ballot**. The most-voted player is banished
-   (ties banish nobody).
-6. The village wins when every Shade is gone; the Shades win when they match the living villagers.
-7. **Unmasking** — every role is decrypted and verified onchain. Winners split the encrypted pot.
+   Shade: mark a victim · Warden: shield a player (not the same seat two nights in a row) ·
+   Oracle: inspect a player · Villager and Jester: a decoy. Your lantern lights up once you have acted.
+4. **Dawn** — the verdict is unsealed: who fell (unless shielded) and their role.
+5. **Day** — talk at the table (instant off-chain chat), then cast a **secret ballot**. Ties banish nobody.
+   A banished Jester wins, and the game goes on.
+6. The village wins when every Shade is gone; the Shades win when they match the living.
+7. **Unmasking and replay** — every role and every night action is unsealed and verified. Winners split the pot.
 
 ## Why FHE (and why this game cannot exist on a transparent chain)
 
 | Encrypted value | If it were public |
 |---|---|
-| Each player's role | The game is over before it starts |
+| Each player's role | The game is over before it starts; a visible Jester is never banished |
 | Shade kin mask | Anyone could read the killer team |
 | Night targets | Victim, shielded and inspected seats leak, and roles follow |
 | Oracle insight | Shades would know whom to kill next |
@@ -41,88 +57,113 @@ Built on the Zama Protocol (FHEVM) · deployed on Sepolia.
 | VALE stakes and balances | Players' bankrolls are exposed |
 
 Commit–reveal cannot replace this: resolving a night needs everyone's role and target at once,
-so someone would have to know them all. With FHE the contract computes the result on
-ciphertexts and nobody ever holds the full picture. Details: [docs/CONFIDENTIALITY.md](docs/CONFIDENTIALITY.md).
-
-Fairness and verifiability: [docs/FAIRNESS.md](docs/FAIRNESS.md).
+so someone would have to know them all. With FHE the contract computes the result on ciphertexts
+and nobody ever holds the full picture. Details: [docs/CONFIDENTIALITY.md](docs/CONFIDENTIALITY.md) ·
+fairness and verifiability: [docs/FAIRNESS.md](docs/FAIRNESS.md) · game design: [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md).
 
 ## Architecture
 
+```mermaid
+flowchart LR
+  P[Player browser<br/>React + wagmi + @zama-fhe/react-sdk] -- encrypted inputs / txs --> C[(Ciphervale.sol<br/>Sepolia)]
+  B[Bot players<br/>Node + @zama-fhe/sdk] -- same as any player --> C
+  C -- FHE ops --> X[Zama coprocessor]
+  P -- user / public decryption --> R[Zama relayer + KMS]
+  B -- user / public decryption --> R
+  R -- KMS-signed cleartexts --> P
+  P -- resolveNight / resolveDay / finalizeGame / verifyNightLog<br/>FHE.checkSignatures --> C
+  P <-- table talk, nicknames --> N[(Nostr relays)]
+  T[(ValeToken.sol<br/>ERC-7984)] -- confidentialTransferAndCall --> C
+```
+
 ```
 contracts/   Hardhat + FHEVM. Ciphervale.sol (game), ValeToken.sol (ERC-7984 test token with faucet)
-frontend/    React + Vite + wagmi + @zama-fhe/react-sdk. Static site, no backend.
-bots/        Node bot players (@zama-fhe/sdk). Each bot is an ordinary wallet.
-docs/        Requirements, design, confidentiality and fairness notes.
+frontend/    React + Vite + wagmi + @zama-fhe/react-sdk. Static site.
+bots/        Bot players (@zama-fhe/sdk) and an optional HTTP service behind "Fill with bots".
+docs/        Design, confidentiality and fairness notes.
 ```
 
-- **Dealing** — `startGame` draws `FHE.randEuint32()` per seat, ranks the encrypted keys
-  pairwise (`FHE.lt`) and maps rank → role with `FHE.select`. Each role is `FHE.allow`ed only to
-  its owner; Shades also get an encrypted bitmask of their kin.
+- **Dealing** — `startGame` draws `FHE.randEuint32()` per seat, ranks the encrypted keys pairwise
+  (`FHE.lt`) and maps rank → role with `FHE.select`. Each role is `FHE.allow`ed only to its owner;
+  Shades also get an encrypted bitmask of their kin.
 - **Night** — `submitNightAction(externalEuint8 target, proof)` from every living player. The
   contract adds to the Shade tally only if the sender is a Shade, marks the shield only if the
-  sender is the Warden, and computes "target is a Shade" only for the Oracle — all with
-  `FHE.and/select`, so every call does identical work.
+  sender is the Warden (and not a repeat of last night's), and computes "target is a Shade" only
+  for the Oracle — all with `FHE.and/select`, so every call does identical work.
 - **Verdict** — `closeNight` / `closeDay` reduce the encrypted tallies to an encrypted
-  `(seat, role)` pair and `FHE.makePubliclyDecryptable` only those two handles. Anyone fetches
-  the KMS-signed cleartexts from the relayer and calls `resolveNight` / `resolveDay`, which run
-  `FHE.checkSignatures` before applying the result.
-- **Stakes** — paid tables are joined with `ValeToken.confidentialTransferAndCall`; the game's
-  `onConfidentialTransferReceived` hook accepts only the exact fee (otherwise the token refunds)
-  and adds it to an encrypted pot. Winners claim `pot / winners` via `confidentialTransfer`.
+  `(seat, role)` pair and `FHE.makePubliclyDecryptable` only those two handles. Anyone fetches the
+  KMS-signed cleartexts from the relayer and calls `resolveNight` / `resolveDay`, which run
+  `FHE.checkSignatures` before applying the result. Replay is blocked by the phase state machine.
+- **Replay** — when a team wins, every role and every logged night action becomes publicly
+  decryptable; `finalizeGame` and `verifyNightLog` verify them onchain.
+- **Stakes** — paid tables are joined with `ValeToken.confidentialTransferAndCall`; the hook
+  accepts only the exact fee (otherwise the token refunds) and adds it to an encrypted pot.
 
-HCU per transaction (8 players, measured in tests): `startGame` 12.6M, `submitNightAction` 2.3M,
-`closeNight` 2.7M, `submitDayVote` 1.0M, `closeDay` 3.0M — all under the 20M per-tx limit.
+HCU per transaction (8 players with a Jester, measured in tests): `startGame` 13.5M,
+`submitNightAction` 2.5M, `closeNight` 2.7M, `submitDayVote` 1.0M, `closeDay` 3.0M — all under the
+20M per-tx limit.
+
+Design trade-off: Zama's docs suggest a >95-block timelock before granting access to very
+high-value secrets because of reorgs. A game round lasts minutes, so roles are granted at once;
+a reorg would at worst replay a deal, never leak another player's role.
 
 ## Contract addresses (Sepolia)
 
 | Contract | Address |
 |---|---|
-| Ciphervale | [`0xe27f04D3Bb4069884a3d0F1039985287862F1465`](https://sepolia.etherscan.io/address/0xe27f04D3Bb4069884a3d0F1039985287862F1465) |
-| ValeToken (ERC-7984) | [`0x8477bbE0262789123a756EF95a9c786e9eAc5D02`](https://sepolia.etherscan.io/address/0x8477bbE0262789123a756EF95a9c786e9eAc5D02) |
+| Ciphervale | [`0x62a22372945Bf24746e2326B45354b98695f711e`](https://sepolia.etherscan.io/address/0x62a22372945Bf24746e2326B45354b98695f711e#code) |
+| ValeToken (ERC-7984) | [`0x8477bbE0262789123a756EF95a9c786e9eAc5D02`](https://sepolia.etherscan.io/address/0x8477bbE0262789123a756EF95a9c786e9eAc5D02#code) |
 
-Both contracts are source-verified on Etherscan. Played end-to-end on Sepolia with bot players: table #1 (free) and table #2 (10 VALE entry,
-winner claimed the encrypted pot), including every KMS-verified verdict and the final role audit.
+Both contracts are source-verified on Etherscan and have been played end-to-end on Sepolia
+(humans and bots), including every KMS-verified verdict, the role audit and the night-log audit.
 
 ## Local setup
 
-Requirements: Node 20+ (22 recommended).
+Requirements: Node 22.
 
 ```bash
 # contracts
 cd contracts
 npm install
-npm test                      # 33 tests in the FHEVM mock environment
+npm test                      # 44 tests in the FHEVM mock environment
+npm run lint                  # solhint + eslint + prettier
 
 # secrets for deployment / bots live in ../.env (git-ignored):
 #   MNEMONIC="..."  SEPOLIA_RPC_URL=...  ETHERSCAN_API_KEY=...
 npx hardhat deploy --network sepolia
-npx hardhat run scripts/export-abi.ts --network sepolia   # writes ABIs + addresses for frontend and bots
+npx hardhat run scripts/export-abi.ts --network sepolia   # ABIs + addresses for frontend and bots
 
-# frontend
+# web app
 cd ../frontend
 npm install
-npm run dev                   # http://localhost:5173
+npm run dev                   # http://localhost:5173  (set VITE_BOT_SERVICE_URL to enable "Fill with bots")
 
-# bots (optional)
+# bots
 cd ../bots
 npm install
-npm run fund -- --each 0.01   # top up bot wallets from the deployer
+npm run fund -- --each 0.02   # top up bot wallets from the deployer
 npm run bots -- join <tableId> --count 4
-npm run bots -- host --count 5   # bots open and fill a table themselves
+npm run bots -- host --count 6 --jester
+npm run serve                 # HTTP service used by "Fill with bots" (PORT, ALLOWED_ORIGINS)
 ```
+
+## Deployment
+
+- **Web app (Vercel):** import the repo, root directory `frontend`, framework Vite. Set
+  `VITE_BOT_SERVICE_URL` to the bot service URL. `vercel.json` adds the COOP/COEP headers the
+  Zama SDK uses for multithreaded encryption.
+- **Bot service (Render, free plan):** `render.yaml` is a ready Blueprint (root `bots`,
+  `npm run serve`). Set `MNEMONIC` (test-only bot wallets) and `ALLOWED_ORIGINS` (the web app URL).
 
 ## Tests
 
-`contracts/test/Ciphervale.ts` covers lobby rules, role dealing for 5–8 players, randomness
-across games, access control (a player cannot decrypt another's role or the Oracle's insight;
-roles are not publicly decryptable mid-game), night kills, Warden saves, Oracle insights,
-tie-breaking, secret ballots (majority, tie, abstain), forged-verdict and replay rejection,
-full games to both win conditions with the final audit, ERC-7984 entry fees, refunds and
-payouts, and an HCU budget check for every FHE-heavy transaction.
-
-```bash
-cd contracts && npm test
-```
+`contracts/test/Ciphervale.ts` (44 tests) covers lobby rules, role dealing for 5–8 players with
+and without a Jester, randomness across games, access control (a player cannot decrypt another's
+role, insight or notice; roles are not publicly decryptable mid-game), night kills, Warden saves
+and the no-repeat rule with its private notice, Oracle insights, tie-breaking, secret ballots,
+forged-verdict and replay rejection, full games to every win condition, the Jester's win and
+loss, the role audit, the night-log audit, ERC-7984 fees, refunds and payouts, and an HCU budget
+check for every FHE-heavy transaction. CI runs them on every push.
 
 ## Disclaimer
 

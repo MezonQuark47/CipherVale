@@ -1886,3 +1886,226 @@ input:focus {
   font-style: italic;
   font-size: 1.1rem;
 }
+
+/* header extras */
+.nav-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--bone-dim);
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+.nav-link:hover {
+  color: var(--bone);
+}
+.sound-toggle {
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.35rem 0.8rem;
+  color: var(--dim);
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.sound-toggle.on {
+  color: var(--ember-hot);
+  border-color: rgba(232, 131, 58, 0.5);
+}
+
+/* how to play */
+.howto {
+  position: fixed;
+  inset: 0;
+  z-index: 1020;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at center, rgba(20, 22, 32, 0.7), rgba(5, 6, 10, 0.94));
+  backdrop-filter: blur(4px);
+  animation: momentFade 0.3s ease both;
+}
+.howto-card {
+  position: relative;
+  width: min(640px, 92vw);
+  padding: 2rem 2.2rem 1.6rem;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, #1c2130, #11141d);
+  box-shadow: 0 40px 90px -30px rgba(0, 0, 0, 0.95);
+  animation: momentRise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.howto-card h2 {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 2.2rem;
+  margin: 0.2rem 0 0.6rem;
+}
+.howto-body {
+  color: var(--bone-dim);
+  font-size: 1.05rem;
+  min-height: 5.5rem;
+}
+.howto-close {
+  position: absolute;
+  top: 1rem;
+  right: 1.2rem;
+}
+.howto-roles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+  margin: 0.8rem 0 0.4rem;
+}
+.howto-role {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.5rem 0.6rem;
+  border-radius: 10px;
+  background: var(--night-2);
+  border: 1px solid var(--line);
+  font-size: 0.85rem;
+}
+.howto-role b {
+  display: block;
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 1rem;
+}
+.howto-role span {
+  color: var(--bone-dim);
+}
+.howto-dots {
+  display: flex;
+  justify-content: center;
+  gap: 0.45rem;
+  margin: 1.1rem 0 0.9rem;
+}
+.howto-dots button {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--line);
+  cursor: pointer;
+}
+.howto-dots button.on {
+  background: var(--ember);
+}
+.howto-nav {
+  display: flex;
+  justify-content: space-between;
+}
+
+/* lobby extras */
+.name-editor {
+  margin: 0.4rem 0 0.2rem;
+}
+.name-editor label {
+  font-size: 0.85rem;
+  color: var(--bone-dim);
+}
+.name-editor .chat {
+  margin-top: 0.35rem;
+}
+.paid-check {
+  font-size: 0.9rem;
+  margin: 0.5rem 0;
+}
+.fill-bots {
+  margin-top: 0.9rem;
+}
+.notice-line {
+  font-size: 0.9rem;
+  margin: 0.6rem 0 0;
+}
+
+/* night replay */
+.replay {
+  margin-top: 2.5rem;
+}
+.replay-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.replay-head .section-title {
+  margin-bottom: 0.4rem;
+}
+.verified-pill {
+  color: var(--moss);
+  border: 1px solid rgba(127, 165, 133, 0.45);
+  border-radius: 999px;
+  padding: 0.3rem 0.8rem;
+  font-size: 0.85rem;
+}
+.verified-pill a {
+  margin-left: 0.4rem;
+  color: var(--moss);
+}
+.replay-nights {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+.replay-night {
+  padding: 1rem 1.2rem;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(20, 26, 44, 0.85), rgba(12, 15, 24, 0.9));
+}
+.replay-night h3 {
+  font-family: var(--display);
+  font-weight: 400;
+  margin: 0 0 0.6rem;
+  color: var(--frost);
+}
+.replay-night ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.replay-night li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.92rem;
+}
+.replay-night li.is-decoy {
+  opacity: 0.55;
+}
+.replay-actor {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-weight: 600;
+}
+.replay-actor em {
+  font-style: normal;
+  font-weight: 400;
+  font-size: 0.78rem;
+  opacity: 0.8;
+}
+.replay-verb {
+  color: var(--bone-dim);
+}
+.replay-target {
+  color: var(--bone);
+}
+.replay-note {
+  margin-left: auto;
+  font-size: 0.75rem;
+}
+.replay-outcome {
+  margin: 0.7rem 0 0;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line);
+  color: #ff9c94;
+  font-size: 0.92rem;
+}

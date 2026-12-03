@@ -127,8 +127,7 @@ describe("Ciphervale", function () {
   function nightPlan(roles: number[], alive: number[], victim: number, guard: number, inspect: number) {
     const plan: Record<number, number> = {};
     for (const s of alive) {
-      plan[s] =
-        roles[s] === SHADE ? victim : roles[s] === WARDEN ? guard : roles[s] === ORACLE ? inspect : alive[0];
+      plan[s] = roles[s] === SHADE ? victim : roles[s] === WARDEN ? guard : roles[s] === ORACLE ? inspect : alive[0];
     }
     return plan;
   }
@@ -163,7 +162,10 @@ describe("Ciphervale", function () {
         game,
         "InvalidConfig",
       );
-      await expect(game.createGame(8, NIGHT, DAY, tokenAddr, 0, false)).to.be.revertedWithCustomError(game, "InvalidConfig");
+      await expect(game.createGame(8, NIGHT, DAY, tokenAddr, 0, false)).to.be.revertedWithCustomError(
+        game,
+        "InvalidConfig",
+      );
       await expect(game.createGame(8, NIGHT, DAY, ethers.ZeroAddress, FEE, false)).to.be.revertedWithCustomError(
         game,
         "InvalidConfig",
@@ -287,7 +289,9 @@ describe("Ciphervale", function () {
       await night(id, players, nightPlan(roles, range(5), victim, victim, victim));
       await game.closeNight(id);
       const { cleartexts, proof } = await reveal(id);
-      await expect(game.resolveNight(id, cleartexts, proof)).to.emit(game, "NobodyDied").withArgs(id, 1, true);
+      await expect(game.resolveNight(id, cleartexts, proof))
+        .to.emit(game, "NobodyDied")
+        .withArgs(id, 1, true);
       expect((await game.getGame(id)).aliveMask).to.eq(0b11111);
     });
 
@@ -319,6 +323,38 @@ describe("Ciphervale", function () {
       await expect(game.resolveNight(id, r2.cleartexts, r2.proof))
         .to.emit(game, "PlayerDied")
         .withArgs(id, 2, target, VILLAGER, true);
+    });
+
+    it("privately tells only the Warden that a repeated shield had no effect", async function () {
+      const { id, players, roles } = await startedGame(5);
+      const target = roles.indexOf(VILLAGER);
+      const warden = roles.indexOf(WARDEN);
+      await night(id, players, nightPlan(roles, range(5), target, target, warden));
+      expect(
+        await fhevm.userDecryptEuint(
+          FhevmType.euint8,
+          await game.noticeHandle(id, 1, warden),
+          gameAddr,
+          players[warden],
+        ),
+      ).to.eq(0n);
+      await game.closeNight(id);
+      await resolveNight(id);
+      await abstainDay(id, players);
+
+      await night(id, players, nightPlan(roles, range(5), target, target, warden));
+      for (let s = 0; s < 5; s++) {
+        const code = await fhevm.userDecryptEuint(
+          FhevmType.euint8,
+          await game.noticeHandle(id, 2, s),
+          gameAddr,
+          players[s],
+        );
+        expect(code, `seat ${s}`).to.eq(s === warden ? 1n : 0n);
+      }
+      await expect(
+        fhevm.userDecryptEuint(FhevmType.euint8, await game.noticeHandle(id, 2, warden), gameAddr, players[target]),
+      ).to.be.rejected;
     });
 
     it("lets the Warden shield a seat again after shielding someone else in between", async function () {
@@ -414,12 +450,14 @@ describe("Ciphervale", function () {
       );
       await night(id, players, { 0: 1 });
       const e = await encTarget(players[0], 1);
-      await expect(game.connect(players[0]).submitNightAction(id, e.handles[0], e.inputProof)).to.be.revertedWithCustomError(
-        game,
-        "AlreadyActed",
-      );
+      await expect(
+        game.connect(players[0]).submitNightAction(id, e.handles[0], e.inputProof),
+      ).to.be.revertedWithCustomError(game, "AlreadyActed");
       await expect(game.closeNight(id)).to.be.revertedWithCustomError(game, "PhaseNotOver");
-      await expect(game.submitDayVote(id, e.handles[0], e.inputProof)).to.be.revertedWithCustomError(game, "WrongPhase");
+      await expect(game.submitDayVote(id, e.handles[0], e.inputProof)).to.be.revertedWithCustomError(
+        game,
+        "WrongPhase",
+      );
 
       await time.increase(NIGHT + 1);
       const late = await encTarget(players[1], 1);
@@ -493,7 +531,9 @@ describe("Ciphervale", function () {
       await day(id, players, votes);
       await game.closeDay(id);
       const { cleartexts, proof } = await reveal(id);
-      await expect(game.resolveDay(id, cleartexts, proof)).to.emit(game, "GameEnded").withArgs(id, Team.Village);
+      await expect(game.resolveDay(id, cleartexts, proof))
+        .to.emit(game, "GameEnded")
+        .withArgs(id, Team.Village);
     });
 
     it("banishes nobody on a tie", async function () {
@@ -501,7 +541,9 @@ describe("Ciphervale", function () {
       await day(id, players, { 0: 1, 1: 0, 2: 1, 3: 0, 4: 255 });
       await game.closeDay(id);
       const { cleartexts, proof } = await reveal(id);
-      await expect(game.resolveDay(id, cleartexts, proof)).to.emit(game, "NobodyDied").withArgs(id, 1, false);
+      await expect(game.resolveDay(id, cleartexts, proof))
+        .to.emit(game, "NobodyDied")
+        .withArgs(id, 1, false);
       const g = await game.getGame(id);
       expect(g.phase).to.eq(Phase.Night);
       expect(g.round).to.eq(2);
@@ -569,6 +611,52 @@ describe("Ciphervale", function () {
       expect((await game.getRevealedRoles(id)).map(Number)).to.deep.eq(roles);
     });
 
+    it("opens the whole night log after the game and verifies it onchain", async function () {
+      const { id, players, roles } = await startedGame(5);
+      const shade = roles.indexOf(SHADE);
+      const warden = roles.indexOf(WARDEN);
+      const oracle = roles.indexOf(ORACLE);
+      const victim = roles.indexOf(VILLAGER);
+      const plan = nightPlan(roles, range(5), victim, warden, shade);
+      await night(id, players, plan);
+      // The log stays sealed during the game.
+      const [keys0, handles0] = await game.getNightLog(id);
+      expect(keys0.length).to.eq(5);
+      expect(handles0.length).to.eq(0);
+
+      await game.closeNight(id);
+      await resolveNight(id);
+      const votes: Record<number, number> = {};
+      for (const s of range(5).filter((x) => x !== victim)) votes[s] = shade;
+      await day(id, players, votes);
+      await game.closeDay(id);
+      await resolveDay(id);
+
+      const [keys, handles] = await game.getNightLog(id);
+      expect(handles.length).to.eq(keys.length);
+      const r = await fhevm.publicDecrypt(handles as string[]);
+      const forged = ethers.AbiCoder.defaultAbiCoder().encode(
+        keys.map(() => "uint8"),
+        keys.map(() => 0),
+      );
+      await expect(game.verifyNightLog(id, forged, r.decryptionProof)).to.be.reverted;
+      const tx = await game.verifyNightLog(id, r.abiEncodedClearValues, r.decryptionProof);
+      const receipt = await tx.wait();
+      const ev = receipt!.logs.map((l) => game.interface.parseLog(l)).find((e) => e?.name === "NightLogVerified")!;
+      const logged: Record<number, number> = {};
+      const evKeys = ev.args[1] as bigint[];
+      const evTargets = ev.args[2] as bigint[];
+      evKeys.forEach((k, i) => (logged[Number(k) & 0xff] = Number(evTargets[i])));
+      for (const [seat, target] of Object.entries(plan)) expect(logged[Number(seat)], `seat ${seat}`).to.eq(target);
+      expect(Number(keys[0]) >> 8).to.eq(1);
+      expect(await game.nightLogVerified(id)).to.eq(true);
+      await expect(game.verifyNightLog(id, r.abiEncodedClearValues, r.decryptionProof)).to.be.revertedWithCustomError(
+        game,
+        "AlreadyVerified",
+      );
+      expect(oracle).to.not.eq(-1);
+    });
+
     it("rejects a forged final reveal", async function () {
       const { id, players, roles } = await startedGame(5);
       const shade = roles.indexOf(SHADE);
@@ -631,8 +719,10 @@ describe("Ciphervale", function () {
       const { id, players } = await paidGame(3, [FEE, FEE - 1n, FEE]);
       expect(await balanceOf(players[0])).to.eq(100_000_000n - FEE);
       expect(await balanceOf(players[1])).to.eq(100_000_000n);
-      const paid0 = await fhevm.userDecryptEbool(await game.paidHandle(id, 0), gameAddr, players[0]).catch(() => null);
-      expect(paid0).to.eq(null); // paid flags are private to the contract
+      // Each payer can privately check whether their fee was accepted; nobody else can.
+      expect(await fhevm.userDecryptEbool(await game.paidHandle(id, 0), gameAddr, players[0])).to.eq(true);
+      expect(await fhevm.userDecryptEbool(await game.paidHandle(id, 1), gameAddr, players[1])).to.eq(false);
+      await expect(fhevm.userDecryptEbool(await game.paidHandle(id, 0), gameAddr, players[1])).to.be.rejected;
       await expect(game.connect(players[0]).join(id)).to.be.revertedWithCustomError(game, "FeeRequired");
     });
 

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useZamaSDK } from "@zama-fhe/react-sdk";
 import { ZamaSDK } from "@zama-fhe/sdk";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { BaseError, ContractFunctionRevertedError, encodeAbiParameters, type Address, type Hex } from "viem";
 import { useAccount, useConnection, usePublicClient, useReadContracts, useSwitchChain, useWriteContract } from "wagmi";
 import { sepolia } from "wagmi/chains";
@@ -157,14 +157,14 @@ export function useGame(id: bigint | null) {
   type Snapshot = [Record<string, unknown>, Address[], number[], Hex[], number];
   const fresh = res.data as unknown as Snapshot | undefined;
   // A load-balanced RPC can answer from a lagging node; never let the table step backwards.
-  const last = useRef<{ id: bigint; progress: number; data: Snapshot } | null>(null);
   let data = fresh;
   if (fresh && id !== null) {
     const g = parseGame(id, fresh[0]);
     const progress = g.round * 10 + g.phase + g.playerCount / 100 + (16 - popcount(g.aliveMask)) / 1000;
-    const prev = last.current;
-    if (prev && prev.id === id && progress < prev.progress) data = prev.data;
-    else last.current = { id, progress, data: fresh };
+    const key = `${GAME}:${id}:${address ?? ""}`;
+    const prev = latestSnapshot.get(key);
+    if (prev && progress < prev.progress) data = prev.data as Snapshot;
+    else latestSnapshot.set(key, { progress, data: fresh });
   }
   const game = data && id !== null ? parseGame(id, data[0]) : undefined;
   const players = data?.[1] ?? [];
@@ -173,6 +173,9 @@ export function useGame(id: bigint | null) {
   const seat = data && address ? Number(data[4]) : NO_SEAT;
   return { game, players, revealed, pending, mySeat: seat === NO_SEAT ? null : seat, refetch: res.refetch, isLoading: res.isLoading };
 }
+
+/** Newest game snapshot seen per table, so a lagging RPC node can never move the table backwards. */
+const latestSnapshot = new Map<string, { progress: number; data: unknown }>();
 
 export type LobbyRow = GameView & { players: Address[] };
 
@@ -220,6 +223,7 @@ const CHRONICLE_EVENTS = [
   "Said",
   "Claimed",
   "JesterWon",
+  "NightLogVerified",
   "GameCancelled",
 ];
 

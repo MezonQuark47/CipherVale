@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Phase, ROLES, ROLE_TONE, type ChronicleEntry } from "../../lib/game";
+import { sound } from "../../lib/sound";
 import { RoleEmblem } from "./Avatar";
 
 type Moment = { key: string; kind: "night" | "day" | "death" | "calm" | "dealt" | "end"; title: string; sub: string; role?: number };
@@ -58,12 +59,16 @@ export function Moments({ entries, me, loaded }: { entries: ChronicleEntry[]; me
       const m = toMoment(e, me);
       if (m) fresh.push(m);
     }
+    // Syncing with an external stream (new chain events), which is what effects are for.
+    // eslint-disable-next-line react/set-state-in-effect
     if (fresh.length) setQueue((q) => [...q, ...fresh]);
   }, [entries, me, loaded]);
 
   const current = queue[0];
   useEffect(() => {
     if (!current) return;
+    const cue = { night: "night", day: "day", death: "death", calm: "day", dealt: "reveal", end: current.role === 4 ? "jester" : "reveal" } as const;
+    sound.play(cue[current.kind]);
     const t = setTimeout(() => setQueue((q) => q.slice(1)), current.kind === "death" || current.kind === "end" ? 4200 : 2800);
     return () => clearTimeout(t);
   }, [current]);
@@ -88,22 +93,26 @@ export function Moments({ entries, me, loaded }: { entries: ChronicleEntry[]; me
 
 /** The first time a player breaks their seal: the wax splits and the role card turns over. */
 export function RoleReveal({ storageKey, role, onClose }: { storageKey: string; role: number | null; onClose?: () => void }) {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (role === null) return;
+  // Shown once per table and wallet: remembered in sessionStorage, read once when the table opens.
+  const [seenBefore] = useState(() => {
     try {
-      if (sessionStorage.getItem(storageKey)) return;
-      sessionStorage.setItem(storageKey, "1");
+      return sessionStorage.getItem(storageKey) !== null;
     } catch {
-      /* storage unavailable: still show once per mount */
+      return false;
     }
-    setOpen(true);
-  }, [role, storageKey]);
+  });
+  const [dismissed, setDismissed] = useState(false);
+  const open = role !== null && !seenBefore && !dismissed;
 
   if (!open || role === null) return null;
   const r = ROLES[role];
   const close = () => {
-    setOpen(false);
+    try {
+      sessionStorage.setItem(storageKey, "1");
+    } catch {
+      /* storage unavailable */
+    }
+    setDismissed(true);
     onClose?.();
   };
   return (

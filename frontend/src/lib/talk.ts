@@ -12,7 +12,7 @@ const HISTORY_SECONDS = 12 * 60 * 60;
 export type TalkMessage = { id: string; at: number; seat: number; address: string; text: string };
 
 let pool: SimplePool | null = null;
-const getPool = () => (pool ??= new SimplePool());
+export const getPool = () => (pool ??= new SimplePool());
 
 export const talkTopic = (gameId: bigint) => `ciphervale:${GAME.toLowerCase()}:${gameId}`;
 
@@ -20,7 +20,7 @@ const bytesToHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padSta
 const hexToBytes = (h: string) => Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16));
 
 /** Per-browser Nostr key. It only signs chat events; it is not the player's wallet. */
-function talkKey(): Uint8Array {
+export function talkKey(): Uint8Array {
   try {
     const saved = localStorage.getItem("cv:talk-key");
     if (saved) return hexToBytes(saved);
@@ -43,11 +43,11 @@ function parse(ev: { id: string; created_at: number; content: string }, gameId: 
 }
 
 export function useTableTalk(gameId: bigint) {
-  const [messages, setMessages] = useState<TalkMessage[]>([]);
+  const [state, setState] = useState<{ gameId: bigint; list: TalkMessage[] }>({ gameId, list: [] });
+  const messages = state.gameId === gameId ? state.list : [];
   const [connected, setConnected] = useState(false);
 
   useEffect(() => {
-    setMessages([]);
     const seen = new Set<string>();
     const sub = getPool().subscribeMany(
       TALK_RELAYS,
@@ -58,7 +58,11 @@ export function useTableTalk(gameId: bigint) {
           seen.add(ev.id);
           const m = parse(ev, gameId);
           // De-duplicate in state too: a closing subscription (e.g. React StrictMode remount) can still deliver.
-          if (m) setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m].sort((a, b) => a.at - b.at)));
+          if (!m) return;
+          setState((prev) => {
+            const list = prev.gameId === gameId ? prev.list : [];
+            return list.some((x) => x.id === m.id) ? prev : { gameId, list: [...list, m].sort((a, b) => a.at - b.at) };
+          });
         },
         oneose: () => setConnected(true),
       },

@@ -1,19 +1,8 @@
 import type { ReactNode } from "react";
+import { FIRE, SCENE_H, SCENE_W } from "./layout";
 
 // The valley of Ciphervale: an original illustrated backdrop drawn in SVG (viewBox 1000 x 700).
 // Players stand on an ellipse around the fire (see seatPosition); everything else is scenery.
-
-export const SCENE_W = 1000;
-export const SCENE_H = 700;
-const FIRE = { x: 500, y: 420 };
-
-/** Position of a seat as percentages of the scene box. */
-export function seatPosition(seat: number, count: number) {
-  const angle = (-90 + (360 / count) * seat) * (Math.PI / 180);
-  const x = FIRE.x + 330 * Math.cos(angle);
-  const y = FIRE.y + 178 * Math.sin(angle);
-  return { left: (x / SCENE_W) * 100, top: (y / SCENE_H) * 100, depth: y };
-}
 
 const STARS = Array.from({ length: 46 }, (_, i) => ({
   x: (i * 97 + 31) % 1000,

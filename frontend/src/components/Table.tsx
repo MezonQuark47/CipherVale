@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Address, Hex } from "viem";
+import { useQuery } from "@tanstack/react-query";
+import { parseEventLogs, type Address, type Hex } from "viem";
 import { useAccount, usePublicClient } from "wagmi";
 import { EXPLORER, GAME, GAME_ABI } from "../config";
 import {
@@ -26,8 +27,13 @@ import {
   type ChronicleEntry,
   type GameView,
 } from "../lib/game";
-import { useTableTalk } from "../lib/talk";
-import { RoleEmblem, Villager, lookFor } from "./scene/Avatar";
+import { BOT_SERVICE, fillWithBots } from "../lib/bots";
+import { publishName, savedName, useNames } from "../lib/names";
+import { sound, useAmbience } from "../lib/sound";
+import { useTableTalk, type TalkMessage } from "../lib/talk";
+import { NightReplay } from "./Replay";
+import { RoleEmblem, Villager } from "./scene/Avatar";
+import { lookFor } from "./scene/looks";
 import { Moments, RoleReveal } from "./scene/Moments";
 import { Village } from "./scene/Village";
 import { WaxSeal } from "./Seal";
@@ -39,13 +45,15 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
   const { game, players, revealed, pending, mySeat, refetch } = useGame(id);
   const chronicle = useChronicle(id);
   const now = useNow();
-  const [selected, setSelected] = useState<number | null>(null);
+  // A selection only lives for the phase it was made in.
+  const phaseKey = `${game?.phase}:${game?.round}`;
+  const [pick, setPick] = useState<{ key: string; seat: number } | null>(null);
+  const selected = pick && pick.key === phaseKey ? pick.seat : null;
+  const setSelected = (seat: number | null) => setPick(seat === null ? null : { key: phaseKey, seat });
   const secrets = useSecrets(id, mySeat, game);
   const talk = useTableTalk(id);
-
-  useEffect(() => {
-    setSelected(null);
-  }, [game?.phase, game?.round]);
+  const nameOf = useNames(players);
+  useAmbience(game?.phase === Phase.Night || game?.phase === Phase.NightReveal);
 
   if (!game) return <main className="table-screen loading">Lighting the candles…</main>;
   if (game.phase === Phase.None) {
@@ -78,11 +86,12 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
             now={now}
             selectable={canChoose(game, me, secrets.state.role)}
             talk={talk.messages}
+            nameOf={nameOf}
             blocked={secrets.state.role === 3 && game.phase === Phase.Night ? readGuard(id, address, game.round - 1) : null}
           />
         </section>
         <aside className="side">
-          {me !== null && game.phase !== Phase.Lobby && <SealPanel game={game} me={me} secrets={secrets} players={players} />}
+          {me !== null && game.phase !== Phase.Lobby && <SealPanel game={game} me={me} secrets={secrets} players={players} nameOf={nameOf} />}
           <ActionPanel
             game={game}
             me={me}
@@ -98,16 +107,20 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
             }}
             onSealedVision={secrets.rememberInspect}
             revealed={revealed}
+            talk={talk}
           />
-          <TableTalk game={game} me={me} talk={talk} />
+          <TableTalk game={game} me={me} talk={talk} nameOf={nameOf} players={players} />
         </aside>
       </div>
       <Moments entries={chronicle.data ?? []} me={me} loaded={chronicle.isFetched} />
       {me !== null && <RoleReveal storageKey={`cv:reveal:${GAME}:${id}:${address}`} role={secrets.state.role} />}
       {(game.phase === Phase.Ended || game.phase === Phase.FinalReveal) && (
-        <Unmasking game={game} players={players} revealed={revealed} chronicle={chronicle.data ?? []} />
+        <>
+          <Unmasking game={game} players={players} revealed={revealed} chronicle={chronicle.data ?? []} nameOf={nameOf} />
+          <NightReplay game={game} players={players} revealed={revealed} chronicle={chronicle.data ?? []} nameOf={nameOf} />
+        </>
       )}
-      <Chronicle game={game} entries={chronicle.data ?? []} me={me} />
+      <Chronicle game={game} entries={chronicle.data ?? []} me={me} players={players} nameOf={nameOf} />
     </main>
   );
 }
@@ -264,7 +277,19 @@ const roleTone = (r: number) => ROLE_TONE[r] ?? "bone";
 // Sealed role panel
 // ---------------------------------------------------------------------------------------------
 
-function SealPanel({ game, me, secrets, players }: { game: GameView; me: number; secrets: ReturnType<typeof useSecrets>; players: Address[] }) {
+function SealPanel({
+  game,
+  me,
+  secrets,
+  players,
+  nameOf,
+}: {
+  game: GameView;
+  me: number;
+  secrets: ReturnType<typeof useSecrets>;
+  players: Address[];
+  nameOf: (a?: string) => string | undefined;
+}) {
   const { state, unseal, unsealing, error, readVision } = secrets;
   const role = state.role;
   if (role === null) {
@@ -305,7 +330,7 @@ function SealPanel({ game, me, secrets, players }: { game: GameView; me: number;
       <p className="role-blurb">{r.blurb}</p>
       {role === 1 && (
         <p className="kin">
-          {kin.length ? <>Your kin: {kin.map((s) => `seat ${s + 1} (${shortAddr(players[s])})`).join(", ")}</> : "You walk alone."}
+          {kin.length ? <>Your kin: {kin.map((s) => `seat ${s + 1} (${nameOf(players[s]) ?? shortAddr(players[s])})`).join(", ")}</> : "You walk alone."}
         </p>
       )}
       {role === 2 && nights.length > 0 && (
@@ -331,6 +356,7 @@ function SealPanel({ game, me, secrets, players }: { game: GameView; me: number;
           })}
         </div>
       )}
+      {role === 3 && <WardenNotice game={game} me={me} />}
       <p className="fine">Decrypted locally with your permit. Still encrypted onchain.</p>
     </div>
   );
@@ -352,8 +378,9 @@ function ActionPanel(props: {
   refetch: () => void;
   onSealedVision: (round: number, seat: number) => void;
   revealed: number[];
+  talk: ReturnType<typeof useTableTalk>;
 }) {
-  const { game, me, amAlive, role, selected, setSelected, pending, now, refetch, onSealedVision, revealed } = props;
+  const { game, me, amAlive, role, selected, setSelected, pending, now, refetch, onSealedVision, revealed, talk } = props;
   const { address } = useAccount();
   const tx = useGameTx();
   const { encryptSeat, encryptFee, publicDecrypt } = useFhe();
@@ -376,7 +403,10 @@ function ActionPanel(props: {
       const [handle, proof] = await encryptSeat(target);
       return [game.id, handle, proof];
     });
-    if (hash) setSentIn(phaseKey);
+    if (hash) {
+      setSentIn(phaseKey);
+      sound.play("seal");
+    }
     if (hash && fn === "submitNightAction" && role === 2) onSealedVision(game.round, target);
     if (hash && fn === "submitNightAction" && role === 3) writeGuard(game.id, address, game.round, target);
     setSelected(null);
@@ -390,6 +420,7 @@ function ActionPanel(props: {
       const r = await publicDecrypt(pending, (n) => setAttempt(n));
       return [game.id, r.abiEncodedClearValues, r.decryptionProof];
     });
+    sound.play("reveal");
   };
 
   const status = (
@@ -445,6 +476,8 @@ function ActionPanel(props: {
           <>
             <h3>You are seat {me + 1}</h3>
             <p className="dim">Share this page so others can join. Roles are dealt the moment the host begins.</p>
+            <NameEditor />
+            {paid && <PaidCheck game={game} me={me} />}
             <CopyLink />
           </>
         )}
@@ -458,9 +491,13 @@ function ActionPanel(props: {
             </button>
           </div>
         )}
+        {BOT_SERVICE && !paid && game.playerCount < game.maxPlayers && <FillWithBots game={game} onFilled={refetch} />}
         <details className="bots-hint">
-          <summary>Short on players?</summary>
-          <p>Bot players are ordinary wallets that only see their own sealed role. From the repo:</p>
+          <summary>How do bots play?</summary>
+          <p>
+            Bots are ordinary wallets: each one decrypts only its own sealed role and plays by simple rules. They hold no
+            extra knowledge. You can also run them yourself:
+          </p>
           <code className="mono">cd bots && npm run bots -- join {game.id.toString()} --count {Math.max(1, 5 - game.playerCount)}</code>
         </details>
         {status}
@@ -560,6 +597,7 @@ function ActionPanel(props: {
             </button>
           </>
         )}
+        <Rematch game={game} me={me} talk={talk} />
         <a className="btn btn-ghost wide" href="#/">
           Back to tables
         </a>
@@ -569,6 +607,174 @@ function ActionPanel(props: {
   }
 
   return null;
+}
+
+/**
+ * The Warden's private notice for last night (Zama's encrypted error-code pattern): a repeated shield
+ * cannot revert without exposing the Warden, so the contract records a code only the Warden can read.
+ */
+function WardenNotice({ game, me }: { game: GameView; me: number }) {
+  const client = usePublicClient();
+  const { userDecrypt } = useFhe();
+  const round = game.phase === Phase.Night ? game.round - 1 : game.round;
+  const q = useQuery({
+    queryKey: ["notice", GAME, game.id.toString(), round, me],
+    enabled: Boolean(client) && round >= 1 && game.phase !== Phase.NightReveal,
+    staleTime: Infinity,
+    queryFn: async () => {
+      const h = (await client!.readContract({ address: GAME, abi: GAME_ABI, functionName: "noticeHandle", args: [game.id, round, me] })) as Hex;
+      if (/^0x0+$/.test(h)) return null;
+      const out = await userDecrypt(GAME, [h]);
+      return Number(out[h] as bigint);
+    },
+  });
+  if (q.data !== 1) return null;
+  return <p className="tone-wax notice-line">Your shield on night {round} had no effect: you shielded the same seat two nights in a row.</p>;
+}
+
+/** Nickname shown instead of the address (stored off-chain with table talk). */
+function NameEditor() {
+  const { address } = useAccount();
+  const [name, setName] = useState(() => savedName(address));
+  const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  return (
+    <form
+      className="name-editor"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!address) return;
+        setState("saving");
+        try {
+          setName(await publishName(address, name));
+          setState("saved");
+        } catch {
+          setState("error");
+        }
+      }}
+    >
+      <label>
+        Your name at the table
+        <div className="chat">
+          <input value={name} maxLength={18} placeholder="e.g. Mira" onChange={(e) => setName(e.target.value)} />
+          <button className="btn btn-ghost" disabled={state === "saving" || !name.trim()}>
+            {state === "saving" ? "…" : state === "saved" ? "Saved" : "Save"}
+          </button>
+        </div>
+      </label>
+      {state === "error" && <p className="error">Could not reach the relays. Try again.</p>}
+    </form>
+  );
+}
+
+/** The encrypted "paid in full" flag is readable by the payer only (Zama's encrypted error-code pattern). */
+function PaidCheck({ game, me }: { game: GameView; me: number }) {
+  const client = usePublicClient();
+  const { userDecrypt } = useFhe();
+  const [state, setState] = useState<"idle" | "checking" | "paid" | "refunded" | "error">("idle");
+  const check = async () => {
+    setState("checking");
+    try {
+      const h = (await client!.readContract({ address: GAME, abi: GAME_ABI, functionName: "paidHandle", args: [game.id, me] })) as Hex;
+      const out = await userDecrypt(GAME, [h]);
+      setState(out[h] === true ? "paid" : "refunded");
+    } catch {
+      setState("error");
+    }
+  };
+  return (
+    <p className="paid-check">
+      {state === "paid" && <span className="tone-moss">✓ Your entry fee was accepted. You share the pot if you win.</span>}
+      {state === "refunded" && (
+        <span className="tone-wax">Your transfer did not match the fee and was refunded. You can play, but cannot claim.</span>
+      )}
+      {(state === "idle" || state === "error") && (
+        <button className="link" onClick={check}>
+          {state === "error" ? "Could not check, try again" : "Privately check my entry fee"}
+        </button>
+      )}
+      {state === "checking" && <span className="dim">Decrypting your receipt…</span>}
+    </p>
+  );
+}
+
+function FillWithBots({ game, onFilled }: { game: GameView; onFilled: () => void }) {
+  const [state, setState] = useState<{ busy: boolean; msg: string | null; err: string | null }>({ busy: false, msg: null, err: null });
+  const missing = Math.max(1, 5 - game.playerCount);
+  return (
+    <div className="fill-bots">
+      <button
+        className="btn btn-ghost wide"
+        disabled={state.busy}
+        onClick={async () => {
+          setState({ busy: true, msg: "Waking the bot house… (a free server, this can take up to a minute)", err: null });
+          try {
+            const r = await fillWithBots(game.id, missing);
+            setState({ busy: false, msg: `${r.seated} bot${r.seated === 1 ? "" : "s"} on the way. They appear as they sit down.`, err: null });
+            onFilled();
+          } catch (e) {
+            setState({ busy: false, msg: null, err: (e as Error).message });
+          }
+        }}
+      >
+        {state.busy
+          ? "Calling bots…"
+          : game.playerCount >= 5
+            ? "Add another bot"
+            : `Fill ${missing} seat${missing === 1 ? "" : "s"} with bots`}
+      </button>
+      {state.msg && <p className="fine">{state.msg}</p>}
+      {state.err && <p className="error">{state.err}</p>}
+    </div>
+  );
+}
+
+const REMATCH = "::rematch::";
+const isSystemTalk = (m: TalkMessage) => m.text.startsWith(REMATCH);
+
+/** After the game: open a new table with the same settings and invite everyone through table talk. */
+function Rematch({ game, me, talk }: { game: GameView; me: number | null; talk: ReturnType<typeof useTableTalk> }) {
+  const { address } = useAccount();
+  const client = usePublicClient();
+  const tx = useGameTx();
+  const invite = [...talk.messages].reverse().find(isSystemTalk);
+  const inviteId = invite ? invite.text.slice(REMATCH.length) : null;
+  if (inviteId) {
+    return (
+      <a className="btn btn-wax wide" href={`#/table/${inviteId}`}>
+        Join the rematch at table #{inviteId}
+      </a>
+    );
+  }
+  if (me === null || !address) return null;
+  return (
+    <>
+      <button
+        className="btn btn-wax wide"
+        disabled={tx.busy}
+        onClick={async () => {
+          const hash = await tx.send("createGame", [
+            game.maxPlayers,
+            game.nightSeconds,
+            game.daySeconds,
+            game.token,
+            game.entryFee,
+            game.withJester,
+          ]);
+          if (!hash) return;
+          const receipt = await client!.getTransactionReceipt({ hash });
+          const [created] = parseEventLogs({ abi: GAME_ABI, logs: receipt.logs, eventName: "GameCreated" }) as unknown as {
+            args: { gameId: bigint };
+          }[];
+          const id = created.args.gameId.toString();
+          await talk.send(me, address, REMATCH + id).catch(() => undefined);
+          window.location.hash = `#/table/${id}`;
+        }}
+      >
+        {tx.busy ? STEP_LABEL[tx.step] || "Opening…" : "Rematch — same table, new roles"}
+      </button>
+      {tx.error && <p className="error">{tx.error}</p>}
+    </>
+  );
 }
 
 function CopyLink() {
@@ -595,9 +801,22 @@ function canSpeak(game: GameView, me: number | null) {
 }
 
 /** Off-chain table talk (Nostr relays): instant and free, no wallet prompt. */
-function TableTalk({ game, me, talk }: { game: GameView; me: number | null; talk: ReturnType<typeof useTableTalk> }) {
+function TableTalk({
+  game,
+  me,
+  talk,
+  nameOf,
+  players,
+}: {
+  game: GameView;
+  me: number | null;
+  talk: ReturnType<typeof useTableTalk>;
+  nameOf: (a?: string) => string | undefined;
+  players: Address[];
+}) {
   const { address } = useAccount();
-  const { messages, send, connected } = talk;
+  const { send, connected } = talk;
+  const messages = talk.messages.filter((m) => !isSystemTalk(m));
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -627,7 +846,7 @@ function TableTalk({ game, me, talk }: { game: GameView; me: number | null; talk
         {messages.length === 0 && <p className="dim">{connected ? "Nobody has spoken yet." : "Listening…"}</p>}
         {messages.map((m) => (
           <p key={m.id} className={`talk-line ${m.seat === me ? "is-me" : ""}`}>
-            <b>Seat {m.seat + 1}</b> {m.text}
+            <b>{nameOf(players[m.seat]) ?? `Seat ${m.seat + 1}`}</b> {m.text}
           </p>
         ))}
       </div>
@@ -667,7 +886,19 @@ function TableTalk({ game, me, talk }: { game: GameView; me: number | null; talk
 // End of game audit
 // ---------------------------------------------------------------------------------------------
 
-function Unmasking({ game, players, revealed, chronicle }: { game: GameView; players: Address[]; revealed: number[]; chronicle: ChronicleEntry[] }) {
+function Unmasking({
+  game,
+  players,
+  revealed,
+  chronicle,
+  nameOf,
+}: {
+  game: GameView;
+  players: Address[];
+  revealed: number[];
+  chronicle: ChronicleEntry[];
+  nameOf: (a?: string) => string | undefined;
+}) {
   const audit = chronicle.find((e) => e.kind === "RolesAudited");
   return (
     <section className="unmask">
@@ -689,7 +920,7 @@ function Unmasking({ game, players, revealed, chronicle }: { game: GameView; pla
               </span>
               <span className="unmask-role">{known ? ROLES[r].name : "sealed"}</span>
               <span className="mono dim">
-                seat {s + 1} · {shortAddr(p)}
+                seat {s + 1} · {nameOf(p) ?? shortAddr(p)}
               </span>
             </div>
           );
@@ -711,8 +942,20 @@ function Unmasking({ game, players, revealed, chronicle }: { game: GameView; pla
 // Chronicle
 // ---------------------------------------------------------------------------------------------
 
-function Chronicle({ game, entries, me }: { game: GameView; entries: ChronicleEntry[]; me: number | null }) {
-  const lines = useMemo(() => entries.map((e) => describe(e, me)).filter(Boolean) as Line[], [entries, me]);
+function Chronicle({
+  game,
+  entries,
+  me,
+  players,
+  nameOf,
+}: {
+  game: GameView;
+  entries: ChronicleEntry[];
+  me: number | null;
+  players: Address[];
+  nameOf: (a?: string) => string | undefined;
+}) {
+  const lines = useMemo(() => entries.map((e) => describe(e, me, (s) => nameOf(players[s]))).filter(Boolean) as Line[], [entries, me, nameOf, players]);
   const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // Scroll only the chronicle box, never the page.
@@ -741,11 +984,12 @@ function Chronicle({ game, entries, me }: { game: GameView; entries: ChronicleEn
 
 type Line = { key: string; text: string; kind: string; tx: Hex; verified?: boolean };
 
-function describe(e: ChronicleEntry, me: number | null): Line | null {
+function describe(e: ChronicleEntry, me: number | null, nameAt: (seat: number) => string | undefined): Line | null {
   const a = e.args;
   const seat = (k = "seat") => {
     const s = Number(a[k]);
-    return s === me ? `Seat ${s + 1} (you)` : `Seat ${s + 1}`;
+    const label = nameAt(s) ? `${nameAt(s)} (seat ${s + 1})` : `Seat ${s + 1}`;
+    return s === me ? `${label} (you)` : label;
   };
   const base = { key: e.key, tx: e.tx };
   switch (e.kind) {
@@ -773,6 +1017,8 @@ function describe(e: ChronicleEntry, me: number | null): Line | null {
       return a.atNight
         ? { ...base, kind: "omen", verified: true, text: "Dawn. Nobody fell tonight." }
         : { ...base, kind: "omen", verified: true, text: "The vote was split. Nobody is banished." };
+    case "NightLogVerified":
+      return { ...base, kind: "omen", verified: true, text: "The full night log was unsealed and verified against the KMS signatures." };
     case "JesterWon":
       return { ...base, kind: "omen", text: `${seat()} was the Jester. Banishing them was exactly what they wanted: the Jester wins.` };
     case "GameEnded":

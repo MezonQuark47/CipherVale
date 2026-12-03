@@ -41,6 +41,10 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
     /// @notice Neutral role (optional per table): wins if the village banishes them by day.
     uint8 public constant JESTER = 4;
 
+    /// @notice Private notice codes (encrypted, readable only by the acting player).
+    uint8 public constant NOTICE_OK = 0;
+    uint8 public constant NOTICE_SHIELD_VOID = 1;
+
     /// @notice Sentinel for "no seat" (nobody died / nobody banished) and "role unknown".
     uint8 public constant NO_SEAT = 255;
 
@@ -78,7 +82,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
     // ---------------------------------------------------------------------------------------------
 
     uint256 public gameCount;
-    mapping(uint256 gameId => Game) private _games;
+    mapping(uint256 gameId => Game game) private _games;
     mapping(uint256 gameId => mapping(uint8 seat => address)) private _seatPlayer;
     mapping(uint256 gameId => mapping(address player => uint8)) private _seatPlusOne;
 
@@ -90,18 +94,28 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
     mapping(uint256 gameId => mapping(uint8 seat => ebool)) private _guarded;
     /// @dev Seat the Warden effectively shielded last night (NO_SEAT if none), and the one being chosen tonight.
     /// The Warden cannot shield the same seat two nights in a row; a repeated choice silently has no effect.
-    mapping(uint256 gameId => euint8) private _lastGuard;
-    mapping(uint256 gameId => euint8) private _nextGuard;
+    mapping(uint256 gameId => euint8 seat) private _lastGuard;
+    mapping(uint256 gameId => euint8 seat) private _nextGuard;
+
+    // Night log: every encrypted night action, kept so the whole game can be replayed and audited at the end.
+    mapping(uint256 gameId => mapping(uint16 round => mapping(uint8 seat => euint8))) private _nightAction;
+    mapping(uint256 gameId => uint16[] keys) private _nightLogKeys; // (round << 8) | seat
+    mapping(uint256 gameId => bytes32[] handles) private _nightLogHandles;
+    mapping(uint256 gameId => bool verified) public nightLogVerified;
+
+    /// @dev Encrypted per-player notice for actions that cannot revert without leaking a role
+    /// (the Zama "encrypted error code" pattern). Every night action gets one, so they all look alike.
+    mapping(uint256 gameId => mapping(uint16 round => mapping(uint8 seat => euint8))) private _notice;
     mapping(uint256 gameId => mapping(uint16 round => mapping(uint8 seat => ebool))) private _insight;
 
     // Stakes (ERC-7984)
     mapping(uint256 gameId => mapping(uint8 seat => ebool)) private _paid;
-    mapping(uint256 gameId => euint64) private _pot;
-    mapping(uint256 gameId => euint64) private _share;
+    mapping(uint256 gameId => euint64 pot) private _pot;
+    mapping(uint256 gameId => euint64 share) private _share;
     mapping(uint256 gameId => mapping(uint8 seat => bool)) private _claimed;
 
     // Public decryption bookkeeping
-    mapping(uint256 gameId => bytes32[]) private _pending;
+    mapping(uint256 gameId => bytes32[] handles) private _pending;
     /// @dev Revealed role + 1 (0 = still hidden).
     mapping(uint256 gameId => mapping(uint8 seat => uint8)) private _revealedRolePlusOne;
 
@@ -121,6 +135,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
     event NobodyDied(uint256 indexed gameId, uint16 round, bool atNight);
     event GameEnded(uint256 indexed gameId, Team winner);
     event JesterWon(uint256 indexed gameId, uint16 round, uint8 seat);
+    event NightLogVerified(uint256 indexed gameId, uint16[] keys, uint8[] targets);
     event RolesAudited(uint256 indexed gameId, uint8[] roles);
     event Said(uint256 indexed gameId, uint16 round, uint8 seat, string text);
     event Claimed(uint256 indexed gameId, address indexed player);
@@ -147,6 +162,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
     error BadCleartexts();
     error NotWinner();
     error AlreadyClaimed();
+    error AlreadyVerified();
 
     // ---------------------------------------------------------------------------------------------
     // Lobby
@@ -215,6 +231,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
 
         ebool exact = FHE.eq(amount, g.entryFee);
         FHE.allowThis(exact);
+        FHE.allow(exact, from); // the payer can check whether the fee was accepted or refunded
         _paid[gameId][seat] = exact;
 
         euint64 pot = FHE.add(_pot[gameId], FHE.select(exact, amount, FHE.asEuint64(0)));
@@ -233,7 +250,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         g.phase = Phase.Cancelled;
 
         if (g.token != address(0)) {
-            for (uint8 s = 0; s < g.playerCount; s++) {
+            for (uint8 s = 0; s < g.playerCount; ++s) {
                 euint64 refund = FHE.select(_paid[gameId][s], FHE.asEuint64(g.entryFee), FHE.asEuint64(0));
                 FHE.allowTransient(refund, g.token);
                 IERC7984(g.token).confidentialTransfer(_seatPlayer[gameId][s], refund);
@@ -252,56 +269,24 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         uint8 n = g.playerCount;
         if (n < MIN_PLAYERS) revert NotEnoughPlayers();
 
-        uint8 shades = n >= 7 ? 2 : 1;
+        uint8 shades = n > 6 ? 2 : 1;
         g.shadeCount = shades;
         g.aliveMask = uint8((uint16(1) << n) - 1);
 
-        euint32[] memory keys = new euint32[](n);
-        for (uint8 s = 0; s < n; s++) {
-            // Low 3 bits carry the seat index so all keys are distinct.
-            keys[s] = FHE.or(FHE.shl(FHE.randEuint32(), uint8(3)), uint32(s));
-        }
-
-        // rank[s] = number of seats with a smaller key. Each pair is compared once.
-        euint8[] memory ranks = new euint8[](n);
-        for (uint8 s = 0; s < n; s++) ranks[s] = FHE.asEuint8(0);
-        for (uint8 s = 1; s < n; s++) {
-            for (uint8 o = 0; o < s; o++) {
-                ebool oBelow = FHE.lt(keys[o], keys[s]);
-                ranks[s] = FHE.add(ranks[s], FHE.asEuint8(oBelow));
-                ranks[o] = FHE.add(ranks[o], FHE.asEuint8(FHE.not(oBelow)));
-            }
-        }
-
+        euint8[] memory ranks = _drawRanks(n);
         euint8 mask = FHE.asEuint8(0);
-        for (uint8 s = 0; s < n; s++) {
-            euint8 rank = ranks[s];
-            ebool shade = FHE.lt(rank, shades);
-            // The next rank after the Warden becomes the Jester when the table includes one.
-            euint8 commoner = g.withJester
-                ? FHE.select(FHE.eq(rank, shades + 2), FHE.asEuint8(JESTER), FHE.asEuint8(VILLAGER))
-                : FHE.asEuint8(VILLAGER);
-            euint8 role = FHE.select(
-                shade,
-                FHE.asEuint8(SHADE),
-                FHE.select(
-                    FHE.eq(rank, shades),
-                    FHE.asEuint8(ORACLE),
-                    FHE.select(FHE.eq(rank, shades + 1), FHE.asEuint8(WARDEN), commoner)
-                )
-            );
-            address player = _seatPlayer[gameId][s];
+        for (uint8 s = 0; s < n; ++s) {
+            (euint8 role, ebool shade) = _roleForRank(ranks[s], shades, g.withJester);
             FHE.allowThis(role);
-            FHE.allow(role, player);
+            FHE.allow(role, _seatPlayer[gameId][s]);
             FHE.allowThis(shade);
             _role[gameId][s] = role;
             _isShade[gameId][s] = shade;
-
             mask = FHE.or(mask, FHE.select(shade, FHE.asEuint8(uint8(1) << s), FHE.asEuint8(0)));
         }
 
         // Shades learn who their fellow Shades are; everyone else gets an encrypted zero.
-        for (uint8 s = 0; s < n; s++) {
+        for (uint8 s = 0; s < n; ++s) {
             euint8 view_ = FHE.select(_isShade[gameId][s], mask, FHE.asEuint8(0));
             FHE.allowThis(view_);
             FHE.allow(view_, _seatPlayer[gameId][s]);
@@ -330,12 +315,16 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         // Shielding the seat shielded last night has no effect (no revert: that would expose the Warden).
         ebool freshGuard = FHE.ne(target, _lastGuard[gameId]);
         ebool guarding = FHE.and(iAmWarden, freshGuard);
-        euint8 nextGuard = FHE.select(iAmWarden, FHE.select(freshGuard, target, FHE.asEuint8(NO_SEAT)), _nextGuard[gameId]);
+        euint8 nextGuard = FHE.select(
+            iAmWarden,
+            FHE.select(freshGuard, target, FHE.asEuint8(NO_SEAT)),
+            _nextGuard[gameId]
+        );
         FHE.allowThis(nextGuard);
         _nextGuard[gameId] = nextGuard;
         ebool sawShade = FHE.asEbool(false);
 
-        for (uint8 s = 0; s < g.playerCount; s++) {
+        for (uint8 s = 0; s < g.playerCount; ++s) {
             if (!_isAlive(g, s)) continue;
             ebool hit = FHE.eq(target, s);
 
@@ -355,6 +344,8 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         FHE.allow(insight, msg.sender);
         _insight[gameId][g.round][me] = insight;
 
+        _logNightAction(gameId, g.round, me, target, FHE.and(iAmWarden, FHE.not(freshGuard)));
+
         g.actedMask |= uint8(1) << me;
         emit NightActionSubmitted(gameId, g.round, me);
     }
@@ -368,7 +359,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         _expectPhaseOver(g);
 
         (euint8 best, euint8 idx) = (FHE.asEuint8(0), FHE.asEuint8(NO_SEAT));
-        for (uint8 s = 0; s < g.playerCount; s++) {
+        for (uint8 s = 0; s < g.playerCount; ++s) {
             if (!_isAlive(g, s)) continue;
             euint8 t = _tally[gameId][s];
             ebool higher = FHE.gt(t, best);
@@ -378,7 +369,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
 
         ebool saved = FHE.asEbool(false);
         euint8 victimRole = FHE.asEuint8(NO_SEAT);
-        for (uint8 s = 0; s < g.playerCount; s++) {
+        for (uint8 s = 0; s < g.playerCount; ++s) {
             if (!_isAlive(g, s)) continue;
             ebool isVictim = FHE.eq(idx, s);
             saved = FHE.or(saved, FHE.and(isVictim, _guarded[gameId][s]));
@@ -421,7 +412,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         uint8 me = _actingSeat(gameId, g);
 
         euint8 target = FHE.fromExternal(encryptedTarget, inputProof);
-        for (uint8 s = 0; s < g.playerCount; s++) {
+        for (uint8 s = 0; s < g.playerCount; ++s) {
             if (!_isAlive(g, s)) continue;
             euint8 tally = FHE.add(_tally[gameId][s], FHE.asEuint8(FHE.eq(target, s)));
             FHE.allowThis(tally);
@@ -441,7 +432,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         euint8 best = FHE.asEuint8(0);
         euint8 idx = FHE.asEuint8(NO_SEAT);
         ebool tie = FHE.asEbool(false);
-        for (uint8 s = 0; s < g.playerCount; s++) {
+        for (uint8 s = 0; s < g.playerCount; ++s) {
             if (!_isAlive(g, s)) continue;
             euint8 t = _tally[gameId][s];
             ebool higher = FHE.gt(t, best);
@@ -451,7 +442,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         }
 
         euint8 bannedRole = FHE.asEuint8(NO_SEAT);
-        for (uint8 s = 0; s < g.playerCount; s++) {
+        for (uint8 s = 0; s < g.playerCount; ++s) {
             if (!_isAlive(g, s)) continue;
             bannedRole = FHE.select(FHE.eq(idx, s), _role[gameId][s], bannedRole);
         }
@@ -469,7 +460,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         g.lastBanished = seat;
         _applyOutcome(gameId, g, seat, role, false);
         if (g.phase == Phase.DayReveal) {
-            g.round += 1;
+            ++g.round;
             _beginNight(gameId, g);
         }
     }
@@ -489,12 +480,12 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
 
         uint8[] memory roles = new uint8[](n);
         uint8 winners = 0;
-        for (uint8 s = 0; s < n; s++) {
+        for (uint8 s = 0; s < n; ++s) {
             uint256 role = uint256(bytes32(cleartexts[uint256(s) * 32:uint256(s) * 32 + 32]));
             if (role > JESTER) revert BadCleartexts();
             roles[s] = uint8(role);
             _revealedRolePlusOne[gameId][s] = uint8(role) + 1;
-            if (_isWinner(g, uint8(role))) winners++;
+            if (_isWinner(g, uint8(role))) ++winners;
         }
         g.winnerCount = winners;
         g.phase = Phase.Ended;
@@ -536,7 +527,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
     function getPlayers(uint256 gameId) external view returns (address[] memory players) {
         Game storage g = _games[gameId];
         players = new address[](g.playerCount);
-        for (uint8 s = 0; s < g.playerCount; s++) players[s] = _seatPlayer[gameId][s];
+        for (uint8 s = 0; s < g.playerCount; ++s) players[s] = _seatPlayer[gameId][s];
     }
 
     /// @notice Seat of `player` or NO_SEAT.
@@ -549,7 +540,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
     function getRevealedRoles(uint256 gameId) external view returns (uint8[] memory roles) {
         Game storage g = _games[gameId];
         roles = new uint8[](g.playerCount);
-        for (uint8 s = 0; s < g.playerCount; s++) {
+        for (uint8 s = 0; s < g.playerCount; ++s) {
             uint8 r = _revealedRolePlusOne[gameId][s];
             roles[s] = r == 0 ? NO_SEAT : r - 1;
         }
@@ -575,6 +566,33 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         return _insight[gameId][round][seat];
     }
 
+    /// @notice After the game, anyone can post the KMS-signed night log; the contract verifies and records it.
+    function verifyNightLog(uint256 gameId, bytes calldata cleartexts, bytes calldata decryptionProof) external {
+        Game storage g = _games[gameId];
+        if (g.phase != Phase.FinalReveal && g.phase != Phase.Ended) revert WrongPhase(Phase.Ended, g.phase);
+        if (nightLogVerified[gameId]) revert AlreadyVerified();
+        uint16[] memory keys = _nightLogKeys[gameId];
+        if (cleartexts.length != keys.length * 32) revert BadCleartexts();
+        FHE.checkSignatures(_nightLogHandles[gameId], cleartexts, decryptionProof);
+        nightLogVerified[gameId] = true;
+
+        uint8[] memory targets = new uint8[](keys.length);
+        for (uint256 i = 0; i < keys.length; ++i) {
+            targets[i] = uint8(uint256(bytes32(cleartexts[i * 32:i * 32 + 32])));
+        }
+        emit NightLogVerified(gameId, keys, targets);
+    }
+
+    /// @notice Night log entries ((round << 8) | seat) and their handles (public once the game is over).
+    function getNightLog(uint256 gameId) external view returns (uint16[] memory keys, bytes32[] memory handles) {
+        return (_nightLogKeys[gameId], _nightLogHandles[gameId]);
+    }
+
+    /// @notice Encrypted private notice for a player's night action (NOTICE_* codes; only that player can decrypt).
+    function noticeHandle(uint256 gameId, uint16 round, uint8 seat) external view returns (euint8) {
+        return _notice[gameId][round][seat];
+    }
+
     function paidHandle(uint256 gameId, uint8 seat) external view returns (ebool) {
         return _paid[gameId][seat];
     }
@@ -591,11 +609,62 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         Game storage g = _games[gameId];
         _expectPhase(g, Phase.Lobby);
         if (_seatPlusOne[gameId][player] != 0) revert AlreadyJoined();
-        if (g.playerCount >= g.maxPlayers) revert LobbyFull();
-        seat = g.playerCount++;
+        if (g.playerCount > g.maxPlayers - 1) revert LobbyFull();
+        seat = g.playerCount;
+        ++g.playerCount;
         _seatPlayer[gameId][seat] = player;
         _seatPlusOne[gameId][player] = seat + 1;
         emit PlayerJoined(gameId, player, seat);
+    }
+
+    /// @dev Each seat draws a random 32-bit key (low 3 bits = seat index, so keys are distinct);
+    /// rank[s] = number of seats with a smaller key. Each pair is compared once.
+    function _drawRanks(uint8 n) private returns (euint8[] memory ranks) {
+        euint32[] memory keys = new euint32[](n);
+        ranks = new euint8[](n);
+        for (uint8 s = 0; s < n; ++s) {
+            keys[s] = FHE.or(FHE.shl(FHE.randEuint32(), uint8(3)), uint32(s));
+            ranks[s] = FHE.asEuint8(0);
+        }
+        for (uint8 s = 1; s < n; ++s) {
+            for (uint8 o = 0; o < s; ++o) {
+                ebool oBelow = FHE.lt(keys[o], keys[s]);
+                ranks[s] = FHE.add(ranks[s], FHE.asEuint8(oBelow));
+                ranks[o] = FHE.add(ranks[o], FHE.asEuint8(FHE.not(oBelow)));
+            }
+        }
+    }
+
+    /// @dev rank < shades -> Shade, then Oracle, Warden, (Jester), Villager.
+    function _roleForRank(euint8 rank, uint8 shades, bool withJester) private returns (euint8 role, ebool shade) {
+        shade = FHE.lt(rank, shades);
+        euint8 commoner =
+            withJester
+                ? FHE.select(FHE.eq(rank, shades + 2), FHE.asEuint8(JESTER), FHE.asEuint8(VILLAGER))
+                : FHE.asEuint8(VILLAGER);
+        role = FHE.select(
+            shade,
+            FHE.asEuint8(SHADE),
+            FHE.select(
+                FHE.eq(rank, shades),
+                FHE.asEuint8(ORACLE),
+                FHE.select(FHE.eq(rank, shades + 1), FHE.asEuint8(WARDEN), commoner)
+            )
+        );
+    }
+
+    /// @dev Keeps the encrypted target for the end-of-game replay and gives the player a private notice
+    /// (NOTICE_SHIELD_VOID only for a Warden repeating last night's shield; everyone else gets NOTICE_OK).
+    function _logNightAction(uint256 gameId, uint16 round, uint8 me, euint8 target, ebool voidShield) private {
+        FHE.allowThis(target);
+        FHE.allow(target, msg.sender);
+        _nightAction[gameId][round][me] = target;
+        _nightLogKeys[gameId].push((uint16(round) << 8) | me);
+
+        euint8 notice = FHE.select(voidShield, FHE.asEuint8(NOTICE_SHIELD_VOID), FHE.asEuint8(NOTICE_OK));
+        FHE.allowThis(notice);
+        FHE.allow(notice, msg.sender);
+        _notice[gameId][round][me] = notice;
     }
 
     function _beginNight(uint256 gameId, Game storage g) private {
@@ -626,7 +695,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
 
     function _resetTallies(uint256 gameId, Game storage g, bool night) private {
         g.actedMask = 0;
-        for (uint8 s = 0; s < g.playerCount; s++) {
+        for (uint8 s = 0; s < g.playerCount; ++s) {
             if (!_isAlive(g, s)) continue;
             euint8 zero = FHE.asEuint8(0);
             FHE.allowThis(zero);
@@ -669,7 +738,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         }
         g.aliveMask &= ~(uint8(1) << seat);
         _revealedRolePlusOne[gameId][seat] = role + 1;
-        if (role == SHADE) g.deadShades++;
+        if (role == SHADE) ++g.deadShades;
         emit PlayerDied(gameId, g.round, seat, role, atNight);
         // The Jester wins by being banished; the game goes on for the village and the Shades.
         if (!atNight && role == JESTER) {
@@ -680,17 +749,25 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         uint8 aliveShades = g.shadeCount - g.deadShades;
         uint8 alive = _popcount(g.aliveMask);
         if (aliveShades == 0) _endGame(gameId, g, Team.Village);
-        else if (aliveShades >= alive - aliveShades) _endGame(gameId, g, Team.Shades);
+        else if (aliveShades + 1 > alive - aliveShades) _endGame(gameId, g, Team.Shades);
     }
 
     function _endGame(uint256 gameId, Game storage g, Team winner) private {
         g.winner = winner;
         bytes32[] storage pending = _pending[gameId];
         delete _pending[gameId];
-        for (uint8 s = 0; s < g.playerCount; s++) {
+        for (uint8 s = 0; s < g.playerCount; ++s) {
             euint8 role = _role[gameId][s];
             FHE.makePubliclyDecryptable(role);
             pending.push(euint8.unwrap(role));
+        }
+        // The game is over: every night action may now be decrypted by anyone for the replay.
+        uint16[] storage keys = _nightLogKeys[gameId];
+        bytes32[] storage log = _nightLogHandles[gameId];
+        for (uint256 i = 0; i < keys.length; ++i) {
+            euint8 action = _nightAction[gameId][uint16(keys[i] >> 8)][uint8(keys[i])];
+            FHE.makePubliclyDecryptable(action);
+            log.push(euint8.unwrap(action));
         }
         g.phase = Phase.FinalReveal;
         g.deadline = 0;

@@ -1,8 +1,10 @@
 import type { Address } from "viem";
 import { NO_SEAT, Phase, ROLES, ROLE_TONE, aliveSeats, hasActed, isAlive, shortAddr, type GameView } from "../../lib/game";
 import type { TalkMessage } from "../../lib/talk";
-import { Grave, RoleEmblem, Villager, lookFor } from "./Avatar";
-import { Scene, seatPosition } from "./Scene";
+import { Grave, RoleEmblem, Villager } from "./Avatar";
+import { lookFor } from "./looks";
+import { seatPosition } from "./layout";
+import { Scene } from "./Scene";
 
 type Secrets = { role: number | null; mask: number; visions: Record<number, { seat: number; shade: boolean | null }> };
 
@@ -36,8 +38,10 @@ export function Village(props: {
   talk: TalkMessage[];
   /** Seat the player may not pick (the Warden's shield from last night). */
   blocked?: number | null;
+  /** Optional nickname lookup. */
+  nameOf?: (address?: string) => string | undefined;
 }) {
-  const { game, players, revealed, me, secrets, selected, onSelect, selectable, now, talk, blocked } = props;
+  const { game, players, revealed, me, secrets, selected, onSelect, selectable, now, talk, blocked, nameOf } = props;
   const lobby = game.phase === Phase.Lobby;
   const count = lobby ? game.maxPlayers : game.playerCount;
   const night = game.phase === Phase.Night || game.phase === Phase.NightReveal;
@@ -51,7 +55,7 @@ export function Village(props: {
 
   // Latest message per seat, shown as a speech bubble for a few seconds.
   const bubbles = new Map<number, string>();
-  for (const m of talk) if (now - m.at < BUBBLE_SECONDS) bubbles.set(m.seat, m.text);
+  for (const m of talk) if (now - m.at < BUBBLE_SECONDS && !m.text.startsWith("::")) bubbles.set(m.seat, m.text);
 
   return (
     <Scene night={night} timerFraction={timed && total ? (game.deadline - now) / total : undefined}>
@@ -114,7 +118,7 @@ export function Village(props: {
             )}
             {!empty && (
               <span className="plate">
-                <b>{s + 1}</b> {isMe ? "You" : shortAddr(players[s])}
+                <b>{s + 1}</b> {isMe ? "You" : (nameOf?.(players[s]) ?? shortAddr(players[s]))}
                 {role !== null && <em className={`tone-${ROLE_TONE[role] ?? "bone"}`}>{ROLES[role].name}</em>}
               </span>
             )}

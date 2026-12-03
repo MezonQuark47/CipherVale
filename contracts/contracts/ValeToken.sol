@@ -12,7 +12,7 @@ contract ValeToken is ZamaEthereumConfig, ERC7984 {
     uint64 public constant FAUCET_AMOUNT = 100 * 1e6; // 100 VALE (6 decimals)
     uint256 public constant FAUCET_COOLDOWN = 1 hours;
 
-    mapping(address account => uint256) public lastFaucet;
+    mapping(address account => uint256 timestamp) public lastFaucet;
 
     error FaucetCooldown(uint256 availableAt);
 

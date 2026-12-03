@@ -1,9 +1,21 @@
 import { useEffect, useState } from "react";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { HowToPlay } from "./components/HowToPlay";
 import { Landing } from "./components/Landing";
 import { Table } from "./components/Table";
 import { WalletButton } from "./components/Wallet";
 import { DISCLAIMER, EXPLORER, GAME } from "./config";
+import { sound, useSoundEnabled } from "./lib/sound";
+
+function firstVisit(): boolean {
+  try {
+    if (localStorage.getItem("cv:howto")) return false;
+    localStorage.setItem("cv:howto", "1");
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function readRoute(): bigint | null {
   const m = /^#\/table\/(\d+)/.exec(window.location.hash);
@@ -12,6 +24,8 @@ function readRoute(): bigint | null {
 
 export default function App() {
   const [tableId, setTableId] = useState<bigint | null>(readRoute);
+  const [howto, setHowto] = useState(firstVisit);
+  const soundOn = useSoundEnabled();
 
   useEffect(() => {
     const onHash = () => setTableId(readRoute());
@@ -43,16 +57,26 @@ export default function App() {
           <a href="#/" onClick={() => setTableId(null)}>
             Tables
           </a>
-          <a href="#how" onClick={() => (window.location.hash = "#how")}>
-            How it works
-          </a>
+          <button className="nav-link" onClick={() => setHowto(true)}>
+            How to play
+          </button>
         </nav>
+        <button
+          className={`sound-toggle ${soundOn ? "on" : ""}`}
+          onClick={() => sound.toggle()}
+          title={soundOn ? "Mute the valley" : "Play ambient sound"}
+          aria-pressed={soundOn}
+        >
+          {soundOn ? "♪ sound on" : "♪ sound off"}
+        </button>
         <WalletButton />
       </header>
 
       <ErrorBoundary label={tableId === null ? "the landing page" : "this table"} key={String(tableId)}>
         {tableId === null ? <Landing open={open} /> : <Table id={tableId} back={() => (window.location.hash = "#/")} />}
       </ErrorBoundary>
+
+      {howto && <HowToPlay onClose={() => setHowto(false)} />}
 
       <footer className="footer">
         <p className="disclaimer">{DISCLAIMER}</p>

@@ -7,19 +7,23 @@
   "scripts": {
     "bots": "tsx src/index.ts",
     "fund": "tsx src/fund.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "serve": "node --import tsx src/serve.ts"
   },
   "dependencies": {
     "@zama-fhe/sdk": "^3.9.1",
     "dotenv": "^16.6.1",
     "nostr-tools": "^2.26.1",
+    "tsx": "^4.23.15",
     "viem": "^2.58.8",
     "ws": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
     "@types/ws": "^8.18.2",
-    "tsx": "^4.23.15",
     "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

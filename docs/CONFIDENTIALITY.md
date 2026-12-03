@@ -14,7 +14,9 @@ were public.
 | `_lastGuard`, `_nextGuard` | `euint8` | nobody | Would reveal whom the Warden protects. A repeated shield is ignored homomorphically instead of reverting, because a revert would expose the Warden |
 | `_insight[round][seat]` | `ebool` | only that seat; true only for the Oracle that saw a Shade | Shades would know they were found |
 | Day ballot (input) + `_tally` (day) | `euint8` | nobody | Bandwagoning, retaliation, and Shades steering visible votes |
-| `_paid[seat]` | `ebool` | nobody | Leaks whether a player's balance covered the fee |
+| `_paid[seat]` | `ebool` | only the payer | Leaks whether a player's balance covered the fee |
+| `_notice[round][seat]` | `euint8` | only that player | A Warden's "repeated shield had no effect" would expose the Warden; every player gets one, so they all look alike |
+| `_nightAction[round][seat]` | `euint8` | the acting player; everyone after the game | Same as night targets; opened only once the game is over, for the replay |
 | `_pot`, `_share`, VALE balances | `euint64` | balances: owner only | Exposes players' bankrolls |
 
 ## What is decrypted, and when
@@ -23,7 +25,7 @@ Only phase outcomes are made publicly decryptable:
 
 - after a night: the victim seat (or "nobody") and the victim's role;
 - after a vote: the banished seat (or "nobody") and their role;
-- after the game: every role, for the audit.
+- after the game: every role, for the audit, and every logged night action, for the replay.
 
 A protected kill and "no Shade voted" both decrypt to the same "nobody", so the Warden's success
 is not revealed.

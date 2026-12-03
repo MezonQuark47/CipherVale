@@ -33,7 +33,9 @@ type Seated = { bot: BotWallet; seat: number; mem: Memory; spokeRound: number; s
 async function main() {
   const [cmd, idArg] = args;
   const count = Number(flag("count", cmd === "host" ? "5" : "4"));
-  const bots = BOT_INDICES.slice(0, count).map((i) => new BotWallet(i, `bot${i}`));
+  // --bots 3,4,5 picks exact wallets (used by the bot service to run several tables at once).
+  const indices = flag("bots") ? flag("bots")!.split(",").map(Number) : BOT_INDICES.slice(0, count);
+  const bots = indices.map((i) => new BotWallet(i, `bot${i}`));
   let gameId: bigint;
 
   if (cmd === "host") {
@@ -142,6 +144,7 @@ async function play(gameId: bigint, bots: BotWallet[], autoStart: boolean) {
     }
     if (g.phase === Phase.Cancelled) return log("game", "cancelled");
     if (g.phase === Phase.Ended) {
+      await verifyNightLog(gameId, seated[0].bot).catch((e) => log("nightlog", short(e)));
       await claimAll(gameId, g, seated);
       return log("game", `ended, winner: ${g.winner === 1 ? "Village" : "Shades"}`);
     }
@@ -270,6 +273,27 @@ async function reveal(gameId: bigint, g: GameView, bot: BotWallet) {
   const fn = g.phase === Phase.NightReveal ? "resolveNight" : g.phase === Phase.DayReveal ? "resolveDay" : "finalizeGame";
   await bot.game(fn, [gameId, r.abiEncodedClearValues, r.decryptionProof]);
   log(bot.label, `${fn}: KMS-signed result verified onchain`);
+}
+
+/** Publish the KMS-signed night log so the full game replay is verified onchain (anyone may do this once). */
+async function verifyNightLog(gameId: bigint, bot: BotWallet) {
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    const done = (await publicClient.readContract({ address: GAME, abi: gameAbi, functionName: "nightLogVerified", args: [gameId] })) as boolean;
+    if (done) return log(bot.label, "night log already verified");
+    const [, handles] = (await publicClient.readContract({ address: GAME, abi: gameAbi, functionName: "getNightLog", args: [gameId] })) as [number[], Hex[]];
+    if (!handles.length) {
+      await sleep(3000);
+      continue;
+    }
+    try {
+      const r = await bot.publicDecrypt(handles, 3, (m) => log(bot.label, m));
+      await bot.game("verifyNightLog", [gameId, r.abiEncodedClearValues, r.decryptionProof]);
+      return log(bot.label, `night log (${handles.length} actions) verified onchain`);
+    } catch (e) {
+      log("nightlog", short(e));
+      await sleep(4000);
+    }
+  }
 }
 
 async function claimAll(gameId: bigint, g: GameView, seated: Seated[]) {

@@ -37,6 +37,14 @@ against the KMS signatures and emits `RolesAudited`. Anyone can then check that:
 - the winner follows from the rules,
 - the Oracle's announced findings (if they shared them) were truthful.
 
+## Night-log replay
+
+Every night action is also stored as an encrypted handle. When a team wins, those handles become
+publicly decryptable and anyone can call `verifyNightLog`, which checks the KMS signatures and emits
+the complete log (round, seat, target). Together with the audited roles this proves that every
+night's verdict followed the rules: who the Shades marked, who the Warden shielded, who the Oracle
+inspected. Day ballots are never opened.
+
 ## Stakes
 
 - The entry fee is accepted only if the encrypted transferred amount equals the fee

@@ -2,8 +2,8 @@
 
 Hardhat project (based on the FHEVM Hardhat template).
 
-- `contracts/Ciphervale.sol` — the game: FHE-random role dealing, encrypted night actions and
-  ballots, KMS-verified verdicts, final audit, ERC-7984 entry fees.
+- `contracts/Ciphervale.sol` — the game: FHE-random role dealing, encrypted night actions and ballots, KMS-verified
+  verdicts, final audit, ERC-7984 entry fees.
 - `contracts/ValeToken.sol` — ERC-7984 confidential test token with a public faucet.
 
 ```bash
