@@ -1,19 +1,59 @@
 // Ciphervale bot service: lets anyone fill empty seats with bot players from the web app.
 //   npm run serve            (PORT, ALLOWED_ORIGINS, MNEMONIC, SEPOLIA_RPC_URL from the environment)
-// POST /fill {"gameId": "12", "count": 3}   seats free bot wallets at an open table and plays them
+// POST /fund {"addresses": ["0x…", …]}       sends a little Sepolia gas to browser bots (the default path:
+//                                            bots play inside the player's tab, see frontend/src/lib/browserBots.ts)
+// POST /fill {"gameId": "12", "count": 3}   seats server-side bot wallets and plays them (needs a real CPU)
 // GET  /health                              free bots and active tables
 // Bots are ordinary players: each wallet only decrypts its own role. Nothing here decides outcomes.
 // All tables are played in this one process, sharing a single FHE engine (see bot.ts); the FHE code
 // is only loaded once the first table is filled. On a small CPU heavy FHE work can block the event
 // loop for a while, so deploy without an HTTP health check (render.yaml): a TCP check still passes.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createWalletClient, formatEther, http, isAddress, parseEther, type Address } from "viem";
+import { mnemonicToAccount } from "viem/accounts";
+import { sepolia } from "viem/chains";
 import { botAddress, publicClient, readGame } from "./chain.js";
-import { BOT_INDICES, GAME, gameAbi } from "./config.js";
+import { BOT_INDICES, GAME, RPC_URL, gameAbi, mnemonic } from "./config.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
 // An empty value falls back to "*" instead of silently blocking every browser request.
 const ORIGINS = (process.env.ALLOWED_ORIGINS?.trim() || "*").split(",").map((o) => o.trim().replace(/\/$/, ""));
 const MIN_PLAYERS = 5;
+
+// Gas faucet for browser bots. Sepolia gas is nearly free; 0.001 ETH lasts a bot many games.
+const DRIP = parseEther(process.env.BOT_DRIP_ETH ?? "0.001");
+const MAX_PER_REQUEST = 7;
+const MAX_PER_HOUR = Number(process.env.BOT_DRIPS_PER_HOUR ?? 60);
+const drips: number[] = [];
+const funder = mnemonicToAccount(mnemonic(), { addressIndex: 0 });
+const funderWallet = createWalletClient({ account: funder, chain: sepolia, transport: http(RPC_URL) });
+let funding: Promise<unknown> = Promise.resolve();
+
+async function fund(raw: unknown) {
+  const list = Array.isArray(raw) ? raw.filter((a): a is Address => typeof a === "string" && isAddress(a)) : [];
+  if (!list.length || list.length > MAX_PER_REQUEST) return { status: 400, body: { error: `Send 1 to ${MAX_PER_REQUEST} addresses.` } };
+  const hourAgo = Date.now() - 3_600_000;
+  while (drips.length && drips[0] < hourAgo) drips.shift();
+  if (drips.length + list.length > MAX_PER_HOUR) return { status: 429, body: { error: "The bot faucet is resting. Try again later." } };
+
+  // One funding job at a time keeps the funder's nonces in order.
+  const job = funding.then(async () => {
+    const sent: string[] = [];
+    for (const to of list) {
+      const balance = await publicClient.getBalance({ address: to });
+      if (balance >= DRIP / 2n) continue;
+      const hash = await funderWallet.sendTransaction({ to, value: DRIP });
+      drips.push(Date.now());
+      sent.push(hash);
+    }
+    if (sent.length) await publicClient.waitForTransactionReceipt({ hash: sent[sent.length - 1] as `0x${string}` });
+    return sent;
+  });
+  funding = job.catch(() => undefined);
+  const sent = await job;
+  console.log(`[serve] funded ${sent.length}/${list.length} browser bots`);
+  return { status: 200, body: { funded: sent.length, each: formatEther(DRIP) } };
+}
 
 const busy = new Map<number, string>(); // bot index -> game id
 const tables = new Map<string, number[]>(); // game id -> bot indices
@@ -96,6 +136,11 @@ createServer(async (req, res) => {
         tables: Object.fromEntries(tables),
         rssMB: Math.round(process.memoryUsage().rss / 1e6),
       });
+    }
+    if (req.method === "POST" && req.url?.startsWith("/fund")) {
+      const body = await readBody(req);
+      const r = await fund(body.addresses);
+      return send(res, r.status, r.body);
     }
     if (req.method === "POST" && req.url?.startsWith("/fill")) {
       const body = await readBody(req);

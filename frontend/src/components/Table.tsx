@@ -27,7 +27,8 @@ import {
   type ChronicleEntry,
   type GameView,
 } from "../lib/game";
-import { BOT_SERVICE, fillWithBots } from "../lib/bots";
+import { BOT_SERVICE } from "../lib/bots";
+import { useBrowserBots } from "../lib/useBrowserBots";
 import { publishName, savedName, useNames } from "../lib/names";
 import { sound, useAmbience } from "../lib/sound";
 import { useTableTalk, type TalkMessage } from "../lib/talk";
@@ -53,6 +54,7 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
   const secrets = useSecrets(id, mySeat, game);
   const talk = useTableTalk(id);
   const nameOf = useNames(players);
+  const bots = useBrowserBots(id, game);
   useAmbience(game?.phase === Phase.Night || game?.phase === Phase.NightReveal);
 
   if (!game) return <main className="table-screen loading">Lighting the candles…</main>;
@@ -108,7 +110,9 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
             onSealedVision={secrets.rememberInspect}
             revealed={revealed}
             talk={talk}
+            bots={bots}
           />
+          <BotStatusLine bots={bots} />
           <TableTalk game={game} me={me} talk={talk} nameOf={nameOf} players={players} />
         </aside>
       </div>
@@ -379,8 +383,9 @@ function ActionPanel(props: {
   onSealedVision: (round: number, seat: number) => void;
   revealed: number[];
   talk: ReturnType<typeof useTableTalk>;
+  bots: ReturnType<typeof useBrowserBots>;
 }) {
-  const { game, me, amAlive, role, selected, setSelected, pending, now, refetch, onSealedVision, revealed, talk } = props;
+  const { game, me, amAlive, role, selected, setSelected, pending, now, refetch, onSealedVision, revealed, talk, bots } = props;
   const { address } = useAccount();
   const tx = useGameTx();
   const { encryptSeat, encryptFee, publicDecrypt } = useFhe();
@@ -491,7 +496,7 @@ function ActionPanel(props: {
             </button>
           </div>
         )}
-        {BOT_SERVICE && !paid && game.playerCount < game.maxPlayers && <FillWithBots game={game} onFilled={refetch} />}
+        {BOT_SERVICE && !paid && game.playerCount < game.maxPlayers && <FillWithBots game={game} bots={bots} />}
         <details className="bots-hint">
           <summary>How do bots play?</summary>
           <p>
@@ -697,33 +702,35 @@ function PaidCheck({ game, me }: { game: GameView; me: number }) {
   );
 }
 
-function FillWithBots({ game, onFilled }: { game: GameView; onFilled: () => void }) {
-  const [state, setState] = useState<{ busy: boolean; msg: string | null; err: string | null }>({ busy: false, msg: null, err: null });
+function FillWithBots({ game, bots }: { game: GameView; bots: ReturnType<typeof useBrowserBots> }) {
   const missing = Math.max(1, 5 - game.playerCount);
   return (
     <div className="fill-bots">
-      <button
-        className="btn btn-ghost wide"
-        disabled={state.busy}
-        onClick={async () => {
-          setState({ busy: true, msg: "Calling the bot house… bots usually sit down within 1–2 minutes.", err: null });
-          try {
-            const r = await fillWithBots(game.id, missing);
-            setState({ busy: false, msg: `${r.seated} bot${r.seated === 1 ? "" : "s"} on the way. They appear as they sit down.`, err: null });
-            onFilled();
-          } catch (e) {
-            setState({ busy: false, msg: null, err: (e as Error).message });
-          }
-        }}
-      >
-        {state.busy
-          ? "Calling bots…"
+      <button className="btn btn-ghost wide" disabled={bots.busy} onClick={() => bots.fill(missing)}>
+        {bots.busy
+          ? "Seating bots…"
           : game.playerCount >= 5
             ? "Add another bot"
             : `Fill ${missing} seat${missing === 1 ? "" : "s"} with bots`}
       </button>
-      {state.msg && <p className="fine">{state.msg}</p>}
-      {state.err && <p className="error">{state.err}</p>}
+      <p className="fine">Bots play from this tab, using your browser to seal their moves. Keep it open until the game ends.</p>
+      {bots.error && <p className="error">{bots.error}</p>}
+    </div>
+  );
+}
+
+/** A small live line about what this tab's bots are doing. */
+function BotStatusLine({ bots }: { bots: ReturnType<typeof useBrowserBots> }) {
+  if (!bots.count && !bots.busy) return null;
+  return (
+    <div className="card bot-status">
+      <span className="bot-dot" />
+      <div>
+        <b>
+          {bots.count} bot{bots.count === 1 ? "" : "s"} playing from this tab
+        </b>
+        <span className="dim">{bots.status?.line ?? "warming up…"}</span>
+      </div>
     </div>
   );
 }

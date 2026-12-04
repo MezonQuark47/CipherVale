@@ -27,7 +27,7 @@ Built on the Zama Protocol (FHEVM) · deployed on Sepolia.
 - **Private notices** (Zama's encrypted error-code pattern): a Warden repeating a shield, or a player whose entry fee was refunded, is told privately instead of a revert that would leak their role.
 - **ERC-7984 stakes.** Optional confidential VALE entry fee; winners split an encrypted pot.
 - **Optional Jester** (host's choice): wins if the village banishes them by day.
-- **Playable alone.** "Fill with bots" seats bot players that only know their own role.
+- **Playable alone.** "Fill with bots" seats bot players that run inside your own tab: throwaway wallets that only decrypt their own role, sealing their moves with your browser's Zama SDK.
 - **Illustrated village**, original lantern-bearer avatars, story moments, ambient sound, nicknames and rematches.
 
 ## How to play
@@ -66,10 +66,10 @@ fairness and verifiability: [docs/FAIRNESS.md](docs/FAIRNESS.md) · game design:
 ```mermaid
 flowchart LR
   P[Player browser<br/>React + wagmi + @zama-fhe/react-sdk] -- encrypted inputs / txs --> C[(Ciphervale.sol<br/>Sepolia)]
-  B[Bot players<br/>Node + @zama-fhe/sdk] -- same as any player --> C
+  B[Browser bots in the player's tab<br/>throwaway wallets] -- same as any player --> C
+  F[Gas faucet<br/>bots/ serve /fund] -. tiny Sepolia ETH .-> B
   C -- FHE ops --> X[Zama coprocessor]
   P -- user / public decryption --> R[Zama relayer + KMS]
-  B -- user / public decryption --> R
   R -- KMS-signed cleartexts --> P
   P -- resolveNight / resolveDay / finalizeGame / verifyNightLog<br/>FHE.checkSignatures --> C
   P <-- table talk, nicknames --> N[(Nostr relays)]
@@ -79,7 +79,7 @@ flowchart LR
 ```
 contracts/   Hardhat + FHEVM. Ciphervale.sol (game), ValeToken.sol (ERC-7984 test token with faucet)
 frontend/    React + Vite + wagmi + @zama-fhe/react-sdk. Static site.
-bots/        Bot players (@zama-fhe/sdk) and an optional HTTP service behind "Fill with bots".
+bots/        Node bot players (CLI) and a small service: a gas faucet for browser bots (/fund).
 docs/        Design, confidentiality and fairness notes.
 ```
 
@@ -152,8 +152,10 @@ npm run serve                 # HTTP service used by "Fill with bots" (PORT, ALL
 - **Web app (Vercel):** import the repo, root directory `frontend`, framework Vite. Set
   `VITE_BOT_SERVICE_URL` to the bot service URL. `vercel.json` adds the COOP/COEP headers the
   Zama SDK uses for multithreaded encryption.
-- **Bot service (Render, free plan):** `render.yaml` is a ready Blueprint (root `bots`,
-  `npm run serve`). Set `MNEMONIC` (test-only bot wallets) and `ALLOWED_ORIGINS` (the web app URL).
+- **Bot faucet (Render, free plan):** `render.yaml` is a ready Blueprint (root `bots`,
+  `npm run serve`). Set `MNEMONIC` (test-only funder wallet) and `ALLOWED_ORIGINS` (the web app URL).
+  Bots themselves run in the player's browser: FHE input proofs need a real CPU, which a free 0.1-CPU
+  instance cannot provide, while a desktop browser seals a move in a few seconds.
 
 ## Tests
 
