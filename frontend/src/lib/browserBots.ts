@@ -394,10 +394,19 @@ function aliveSeats(g: GameView) {
 // Creating and funding bots
 // ---------------------------------------------------------------------------------------------
 
-/** Creates `count` throwaway bot wallets for a table and asks the bot service for a little gas. */
-export async function createAndFundBots(gameId: bigint, count: number): Promise<Hex[]> {
+/**
+ * Makes sure `extra` more bots will sit at the table: bots created earlier that never got a seat
+ * are reused first, then new throwaway wallets are created. Asks the bot service for a little gas.
+ */
+export async function createAndFundBots(gameId: bigint, extra: number): Promise<Hex[]> {
   const keys = [...storedBotKeys(gameId)];
-  while (keys.length < count) keys.push(generatePrivateKey());
+  const seats = await Promise.all(
+    botAddresses(keys).map(
+      (a) => publicClient.readContract({ address: GAME, abi: GAME_ABI, functionName: "seatOf", args: [gameId, a] }) as Promise<number>,
+    ),
+  );
+  const seated = seats.filter((s) => Number(s) !== NO_SEAT).length;
+  while (keys.length < seated + extra) keys.push(generatePrivateKey());
   storeBotKeys(gameId, keys);
   const res = await fetch(`${BOT_SERVICE}/fund`, {
     method: "POST",

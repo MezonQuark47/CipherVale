@@ -46,7 +46,7 @@ export function useBrowserBots(gameId: bigint, game: GameView | undefined) {
       setError(null);
       try {
         setStatus({ line: "Creating bot wallets and fetching a little Sepolia gas…", at: Date.now() });
-        const keys = await createAndFundBots(gameId, storedBotKeys(gameId).length + extra);
+        const keys = await createAndFundBots(gameId, extra);
         setCount(keys.length);
         // Restart with the full set so new bots are included.
         table.current?.stop();
