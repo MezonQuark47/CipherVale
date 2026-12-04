@@ -210,13 +210,18 @@ export class BrowserBotTable {
       const seat = Number(await publicClient.readContract({ address: GAME, abi: GAME_ABI, functionName: "seatOf", args: [this.gameId, bot.address] }));
       if (seat !== NO_SEAT) continue;
       this.status(`${bot.label} is sitting down…`);
+      // The faucet's transfer may not be visible yet on a lagging load-balanced RPC node.
+      for (let i = 0; i < 20; i++) {
+        if ((await publicClient.getBalance({ address: bot.address })) > 0n) break;
+        await sleep(3000);
+      }
       for (let attempt = 1; ; attempt++) {
         try {
           await bot.write("join", [this.gameId]);
           break;
         } catch (e) {
-          if (attempt >= 5 || !/WrongPhase|reverted|nonce|insufficient/i.test(short(e))) throw e;
-          await sleep(3000);
+          if (attempt >= 8 || !/WrongPhase|reverted|nonce|insufficient|exceeds the balance|gas/i.test(short(e))) throw e;
+          await sleep(4000);
         }
       }
     }
