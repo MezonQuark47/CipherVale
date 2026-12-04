@@ -6,6 +6,7 @@ import { WagmiProvider } from "wagmi";
 import App from "./App";
 import { wagmiConfig, zamaConfig } from "./config";
 import "./index.css";
+import "./lantern.css";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } },

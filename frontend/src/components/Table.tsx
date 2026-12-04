@@ -36,7 +36,9 @@ import { NightReplay } from "./Replay";
 import { RoleEmblem, Villager } from "./scene/Avatar";
 import { lookFor } from "./scene/looks";
 import { Moments, RoleReveal } from "./scene/Moments";
-import { Village } from "./scene/Village";
+import { Clearing } from "./scene/Clearing";
+import { Hood, Hud, TableIntro } from "./TableStage";
+import { useRoleHandles } from "../lib/stage";
 import { WaxSeal } from "./Seal";
 
 type Secrets = { role: number | null; mask: number; visions: Record<number, { seat: number; shade: boolean | null }> };
@@ -57,6 +59,20 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
   const bots = useBrowserBots(id, game);
   useAmbience(game?.phase === Phase.Night || game?.phase === Phase.NightReveal);
 
+  const stage = useRef<HTMLElement>(null);
+  const [xray, setXray] = useState(false);
+  const [hood, setHood] = useState(false);
+  const handles = useRoleHandles(game, players);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest("input, textarea")) return;
+      if (e.key.toLowerCase() === "x") setXray((v) => !v);
+      if (e.key.toLowerCase() === "d") setHood((v) => !v);
+    };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, []);
+
   if (!game) return <main className="table-screen loading">Lighting the candles…</main>;
   if (game.phase === Phase.None) {
     return (
@@ -71,29 +87,38 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
 
   const me = mySeat;
   const amAlive = me !== null && isAlive(game, me);
+  const [title, sub] = phaseCopy(game);
+  const sky =
+    game.phase === Phase.Day || game.phase === Phase.DayReveal ? "day" : game.phase === Phase.FinalReveal || game.phase === Phase.Ended ? "dawn" : "night";
 
   return (
-    <main className="table-screen">
-      <PhaseBanner game={game} now={now} />
-      <div className="table-layout">
-        <section className="circle-wrap">
-          <Village
-            game={game}
-            players={players}
-            revealed={revealed}
-            me={me}
-            secrets={secrets.state}
-            selected={selected}
-            onSelect={setSelected}
-            now={now}
-            selectable={canChoose(game, me, secrets.state.role)}
-            talk={talk.messages}
-            nameOf={nameOf}
-            blocked={secrets.state.role === 3 && game.phase === Phase.Night ? readGuard(id, address, game.round - 1) : null}
-          />
-        </section>
-        <aside className="side">
+    <main className="table-screen ll-table-page">
+      <section className={`ll-scene ${xray ? "xray" : ""} ${hood ? "hood-on" : ""}`} data-sky={sky} ref={stage}>
+        <Clearing
+          stage={stage}
+          game={game}
+          players={players}
+          revealed={revealed}
+          me={me}
+          secrets={secrets.state}
+          selected={selected}
+          onSelect={setSelected}
+          now={now}
+          selectable={canChoose(game, me, secrets.state.role)}
+          talk={talk.messages}
+          nameOf={(a) => nameOf(a)}
+          blocked={secrets.state.role === 3 && game.phase === Phase.Night ? readGuard(id, address, game.round - 1) : null}
+          entries={chronicle.data ?? []}
+          entriesLoaded={chronicle.isFetched}
+          handles={handles}
+        />
+        <Hud game={game} now={now} title={title} sub={sub} xray={xray} hood={hood} onXray={() => setXray((v) => !v)} onHood={() => setHood((v) => !v)} />
+        <div className="ll-xbanner">You are seeing what Sepolia sees · ciphertext handles only</div>
+        <div className="ll-col left">
+          <TableTalk game={game} me={me} talk={talk} nameOf={nameOf} players={players} />
           {me !== null && game.phase !== Phase.Lobby && <SealPanel game={game} me={me} secrets={secrets} players={players} nameOf={nameOf} />}
+        </div>
+        <div className="ll-col right">
           <ActionPanel
             game={game}
             me={me}
@@ -113,18 +138,21 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
             bots={bots}
           />
           <BotStatusLine bots={bots} />
-          <TableTalk game={game} me={me} talk={talk} nameOf={nameOf} players={players} />
-        </aside>
-      </div>
+        </div>
+        <Hood open={hood} game={game} me={me} role={secrets.state.role} entries={chronicle.data ?? []} pending={pending} />
+        <TableIntro stage={stage} id={id} title={title} souls={game.phase === Phase.Lobby ? game.maxPlayers : game.playerCount} />
+      </section>
       <Moments entries={chronicle.data ?? []} me={me} loaded={chronicle.isFetched} />
       {me !== null && <RoleReveal storageKey={`cv:reveal:${GAME}:${id}:${address}`} role={secrets.state.role} />}
-      {(game.phase === Phase.Ended || game.phase === Phase.FinalReveal) && (
-        <>
-          <Unmasking game={game} players={players} revealed={revealed} chronicle={chronicle.data ?? []} nameOf={nameOf} />
-          <NightReplay game={game} players={players} revealed={revealed} chronicle={chronicle.data ?? []} nameOf={nameOf} />
-        </>
-      )}
-      <Chronicle game={game} entries={chronicle.data ?? []} me={me} players={players} nameOf={nameOf} />
+      <div className="ll-below">
+        {(game.phase === Phase.Ended || game.phase === Phase.FinalReveal) && (
+          <>
+            <Unmasking game={game} players={players} revealed={revealed} chronicle={chronicle.data ?? []} nameOf={nameOf} />
+            <NightReplay game={game} players={players} revealed={revealed} chronicle={chronicle.data ?? []} nameOf={nameOf} />
+          </>
+        )}
+        <Chronicle game={game} entries={chronicle.data ?? []} me={me} players={players} nameOf={nameOf} />
+      </div>
     </main>
   );
 }
@@ -246,33 +274,6 @@ function phaseCopy(g: GameView): [string, string] {
     default:
       return ["", ""];
   }
-}
-
-function PhaseBanner({ game, now }: { game: GameView; now: number }) {
-  const [title, sub] = phaseCopy(game);
-  const night = game.phase === Phase.Night || game.phase === Phase.NightReveal;
-  const timed = game.phase === Phase.Night || game.phase === Phase.Day;
-  const left = Math.max(0, game.deadline - now);
-  return (
-    <div className={`banner ${night ? "is-night" : ""}`}>
-      <div>
-        <p className="eyebrow">
-          Table #{game.id.toString()}
-          {game.entryFee > 0n && ` · ${formatVale(game.entryFee)} VALE entry`}
-        </p>
-        <h1 className="banner-title">{title}</h1>
-        <p className="banner-sub">{sub}</p>
-      </div>
-      {timed && (
-        <div className={`clock ${left === 0 ? "is-over" : ""}`}>
-          <span className="clock-num mono">
-            {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
-          </span>
-          <span className="clock-label">{left === 0 ? "time is up" : "remaining"}</span>
-        </div>
-      )}
-    </div>
-  );
 }
 
 const roleTone = (r: number) => ROLE_TONE[r] ?? "bone";

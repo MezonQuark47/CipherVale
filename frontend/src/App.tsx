@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { HowToPlay } from "./components/HowToPlay";
 import { Landing } from "./components/Landing";
+import { Starfield } from "./components/Starfield";
 import { Table } from "./components/Table";
 import { WalletButton } from "./components/Wallet";
 import { DISCLAIMER, EXPLORER, GAME } from "./config";
 import { sound, useSoundEnabled } from "./lib/sound";
+import { scrollToChapter } from "./lib/stage";
 
 function firstVisit(): boolean {
   try {
@@ -22,10 +24,27 @@ function readRoute(): bigint | null {
   return m ? BigInt(m[1]) : null;
 }
 
+/** The bar turns solid once you scroll, and slides away while you scroll down. */
+function useNavState() {
+  const [state, setState] = useState({ solid: false, hide: false });
+  useEffect(() => {
+    let last = scrollY;
+    const on = () => {
+      const y = scrollY;
+      setState({ solid: y > 80, hide: y > last && y > innerHeight * 0.8 });
+      last = y;
+    };
+    addEventListener("scroll", on, { passive: true });
+    return () => removeEventListener("scroll", on);
+  }, []);
+  return state;
+}
+
 export default function App() {
   const [tableId, setTableId] = useState<bigint | null>(readRoute);
   const [howto, setHowto] = useState(firstVisit);
   const soundOn = useSoundEnabled();
+  const nav = useNavState();
 
   useEffect(() => {
     const onHash = () => setTableId(readRoute());
@@ -37,26 +56,32 @@ export default function App() {
     window.location.hash = `#/table/${id}`;
     window.scrollTo({ top: 0 });
   };
+  const landing = tableId === null;
 
   return (
     <div className="app">
-      <div className="atmosphere" aria-hidden="true">
-        <div className="glow" />
-        <svg className="valley" viewBox="0 0 1440 260" preserveAspectRatio="none">
-          <path d="M0 200 L120 140 L210 175 L330 90 L450 160 L560 120 L700 185 L820 110 L960 170 L1080 95 L1210 160 L1320 130 L1440 170 L1440 260 L0 260Z" fill="#0f121b" />
-          <path d="M0 230 L160 190 L300 215 L470 170 L620 222 L790 180 L940 220 L1120 185 L1290 215 L1440 195 L1440 260 L0 260Z" fill="#090b11" />
-        </svg>
-        <div className="grain" />
-      </div>
+      {landing && <Starfield />}
 
-      <header className="topbar">
+      <header className={`topbar ll-nav ${nav.solid ? "solid" : ""} ${nav.hide && landing ? "hide" : ""}`}>
         <a className="wordmark" href="#/">
-          <span className="wordmark-moon">☾</span> Ciphervale
+          <i /> Ciphervale
         </a>
         <nav className="nav">
-          <a href="#/" onClick={() => setTableId(null)}>
-            Tables
-          </a>
+          {landing ? (
+            <>
+              <button className="nav-link" onClick={() => scrollToChapter("#ll-rite")}>
+                The night
+              </button>
+              <button className="nav-link" onClick={() => scrollToChapter("#ll-cast")}>
+                The cast
+              </button>
+              <button className="nav-link" onClick={() => scrollToChapter("#ll-tables")}>
+                Tables
+              </button>
+            </>
+          ) : (
+            <a href="#/">Tables</a>
+          )}
           <button className="nav-link" onClick={() => setHowto(true)}>
             How to play
           </button>
@@ -72,8 +97,8 @@ export default function App() {
         <WalletButton />
       </header>
 
-      <ErrorBoundary label={tableId === null ? "the landing page" : "this table"} key={String(tableId)}>
-        {tableId === null ? <Landing open={open} /> : <Table id={tableId} back={() => (window.location.hash = "#/")} />}
+      <ErrorBoundary label={landing ? "the landing page" : "this table"} key={String(tableId)}>
+        {landing ? <Landing open={open} /> : <Table id={tableId} back={() => (window.location.hash = "#/")} />}
       </ErrorBoundary>
 
       {howto && <HowToPlay onClose={() => setHowto(false)} />}

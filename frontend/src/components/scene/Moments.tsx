@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { EXPLORER } from "../../config";
 import { Phase, ROLES, ROLE_TONE, type ChronicleEntry } from "../../lib/game";
 import { sound } from "../../lib/sound";
 import { RoleEmblem } from "./Avatar";
 
-type Moment = { key: string; kind: "night" | "day" | "death" | "calm" | "dealt" | "end"; title: string; sub: string; role?: number };
+type Moment = { key: string; kind: "night" | "day" | "death" | "calm" | "dealt" | "end"; title: string; sub: string; role?: number; tx?: string };
 
 function toMoment(e: ChronicleEntry, me: number | null): Moment | null {
   const a = e.args;
@@ -57,7 +58,7 @@ export function Moments({ entries, me, loaded }: { entries: ChronicleEntry[]; me
       if (seen.current.has(e.key)) continue;
       seen.current.add(e.key);
       const m = toMoment(e, me);
-      if (m) fresh.push(m);
+      if (m) fresh.push(["PlayerDied", "NobodyDied", "GameEnded"].includes(e.kind) ? { ...m, tx: e.tx } : m);
     }
     // Syncing with an external stream (new chain events), which is what effects are for.
     // eslint-disable-next-line react/set-state-in-effect
@@ -86,6 +87,15 @@ export function Moments({ entries, me, loaded }: { entries: ChronicleEntry[]; me
         {current.kind === "day" && <div className="moment-glyph sun">☼</div>}
         <h2>{current.title}</h2>
         <p>{current.sub}</p>
+        {current.tx && (
+          <div className="ll-proof">
+            <span>✓ KMS signatures checked onchain</span>
+            <span>FHE.checkSignatures</span>
+            <a href={`${EXPLORER}/tx/${current.tx}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
+              tx {current.tx.slice(0, 8)}… ↗
+            </a>
+          </div>
+        )}
       </div>
     </div>
   );
