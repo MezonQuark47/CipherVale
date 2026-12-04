@@ -8,7 +8,6 @@ services:
     rootDir: bots
     buildCommand: npm ci
     startCommand: npm run serve
-    healthCheckPath: /health
     envVars:
       - key: NODE_VERSION
         value: "22"

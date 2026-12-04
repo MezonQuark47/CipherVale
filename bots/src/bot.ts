@@ -3,77 +3,21 @@ import { sepolia as sepoliaFhe } from "@zama-fhe/sdk/chains";
 import { node } from "@zama-fhe/sdk/node";
 import { createConfig } from "@zama-fhe/sdk/viem";
 import {
-  createPublicClient,
   createWalletClient,
   encodeAbiParameters,
   http,
   type Address,
   type Hex,
-  type PublicClient,
   type WalletClient,
 } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
+import { publicClient } from "./chain.js";
 import { GAME, RPC_URL, TOKEN, gameAbi, mnemonic, tokenAbi } from "./config.js";
-
-export const publicClient: PublicClient = createPublicClient({ chain: sepolia, transport: http(RPC_URL) });
 
 const ZERO = ("0x" + "0".repeat(64)) as Hex;
 
-export type GameView = {
-  host: Address;
-  phase: number;
-  winner: number;
-  maxPlayers: number;
-  playerCount: number;
-  shadeCount: number;
-  aliveMask: number;
-  actedMask: number;
-  deadShades: number;
-  lastVictim: number;
-  lastBanished: number;
-  winnerCount: number;
-  round: number;
-  nightSeconds: number;
-  daySeconds: number;
-  deadline: bigint;
-  entryFee: bigint;
-  token: Address;
-  withJester: boolean;
-  jesterWon: boolean;
-};
-
-export async function readGame(gameId: bigint): Promise<GameView> {
-  const g = (await publicClient.readContract({
-    address: GAME,
-    abi: gameAbi,
-    functionName: "getGame",
-    args: [gameId],
-  })) as Record<string, unknown>;
-  const n = (k: string) => Number(g[k]);
-  return {
-    host: g.host as Address,
-    phase: n("phase"),
-    winner: n("winner"),
-    maxPlayers: n("maxPlayers"),
-    playerCount: n("playerCount"),
-    shadeCount: n("shadeCount"),
-    aliveMask: n("aliveMask"),
-    actedMask: n("actedMask"),
-    deadShades: n("deadShades"),
-    lastVictim: n("lastVictim"),
-    lastBanished: n("lastBanished"),
-    winnerCount: n("winnerCount"),
-    round: n("round"),
-    nightSeconds: n("nightSeconds"),
-    daySeconds: n("daySeconds"),
-    deadline: g.deadline as bigint,
-    entryFee: g.entryFee as bigint,
-    token: g.token as Address,
-    withJester: Boolean(g.withJester),
-    jesterWon: Boolean(g.jesterWon),
-  };
-}
+export { publicClient, readGame, type GameView } from "./chain.js";
 
 // ---------------------------------------------------------------------------------------------
 // Shared FHE engine. Loading the FHE public key and generating input proofs are the heavy parts

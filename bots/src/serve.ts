@@ -3,11 +3,12 @@
 // POST /fill {"gameId": "12", "count": 3}   seats free bot wallets at an open table and plays them
 // GET  /health                              free bots and active tables
 // Bots are ordinary players: each wallet only decrypts its own role. Nothing here decides outcomes.
-// All tables are played in this one process, sharing a single FHE engine (see bot.ts).
+// All tables are played in this one process, sharing a single FHE engine (see bot.ts); the FHE code
+// is only loaded once the first table is filled. On a small CPU heavy FHE work can block the event
+// loop for a while, so deploy without an HTTP health check (render.yaml): a TCP check still passes.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { BotWallet, publicClient, readGame } from "./bot.js";
+import { botAddress, publicClient, readGame } from "./chain.js";
 import { BOT_INDICES, GAME, gameAbi } from "./config.js";
-import { joinAll, log, play, short } from "./runner.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
 // An empty value falls back to "*" instead of silently blocking every browser request.
@@ -16,6 +17,14 @@ const MIN_PLAYERS = 5;
 
 const busy = new Map<number, string>(); // bot index -> game id
 const tables = new Map<string, number[]>(); // game id -> bot indices
+
+function release(gameId: string, indices: number[]) {
+  indices.forEach((i) => busy.delete(i));
+  const rest = (tables.get(gameId) ?? []).filter((i) => !indices.includes(i));
+  if (rest.length) tables.set(gameId, rest);
+  else tables.delete(gameId);
+}
+
 
 function cors(req: IncomingMessage, res: ServerResponse) {
   const origin = req.headers.origin ?? "";
@@ -54,7 +63,7 @@ async function fill(gameIdRaw: unknown, countRaw: unknown) {
   const seatedHere: number[] = [];
   for (const i of idle) {
     const seat = Number(
-      await publicClient.readContract({ address: GAME, abi: gameAbi, functionName: "seatOf", args: [gameId, new BotWallet(i, `bot${i}`).address] }),
+      await publicClient.readContract({ address: GAME, abi: gameAbi, functionName: "seatOf", args: [gameId, botAddress(i)] }),
     );
     if (seat !== 255) seatedHere.push(i);
   }
@@ -71,21 +80,7 @@ async function fill(gameIdRaw: unknown, countRaw: unknown) {
   chosen.forEach((i) => busy.set(i, id));
   tables.set(id, [...(tables.get(id) ?? []), ...chosen]);
 
-  // Play in this process: one shared FHE engine for every table keeps memory low on small servers.
-  const bots = chosen.map((i) => new BotWallet(i, `bot${i}`));
-  const release = () => {
-    chosen.forEach((i) => busy.delete(i));
-    const rest = (tables.get(id) ?? []).filter((i) => !chosen.includes(i));
-    if (rest.length) tables.set(id, rest);
-    else tables.delete(id);
-  };
-  (async () => {
-    await joinAll(gameId, bots, g.entryFee);
-    await play(gameId, bots, false, { until: Date.now() + 2 * 60 * 60 * 1000 });
-  })()
-    .catch((e) => log("serve", `table #${id}: ${short(e)}`))
-    .finally(release);
-
+  void playTable(id, gameId, chosen, g.entryFee);
   console.log(`[serve] table #${id}: seating bots ${chosen.join(",")}`);
   return { status: 202, body: { seated: chosen.length, bots: chosen } };
 }
@@ -112,3 +107,18 @@ createServer(async (req, res) => {
     send(res, 400, { error: String((e as Error)?.message ?? e).slice(0, 200) });
   }
 }).listen(PORT, () => console.log(`[serve] bot service on :${PORT}, ${BOT_INDICES.length} bots, origins ${ORIGINS.join(" ")}`));
+
+/** Lazily loads the FHE bot code and plays one table; frees the bots when done. */
+async function playTable(id: string, gameId: bigint, indices: number[], entryFee: bigint) {
+  const { BotWallet } = await import("./bot.js");
+  const { joinAll, log, play, short } = await import("./runner.js");
+  const bots = indices.map((i) => new BotWallet(i, `bot${i}`));
+  try {
+    await joinAll(gameId, bots, entryFee);
+    await play(gameId, bots, false, { until: Date.now() + 2 * 60 * 60 * 1000 });
+  } catch (e) {
+    log("serve", `table #${id}: ${short(e)}`);
+  } finally {
+    release(id, indices);
+  }
+}
