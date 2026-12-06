@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
-import { IS_DEPLOYED } from "../config";
+import { DISCLAIMER, IS_DEPLOYED } from "../config";
 import { CreateTable, PlayNow, TableList } from "./Lobby";
 
 gsap.registerPlugin(ScrollTrigger);
@@ -417,6 +417,7 @@ export function Landing({ open }: { open: (id: bigint) => void }) {
           <button className="ll-watch" onClick={() => go("#ll-rite")}>
             or scroll — watch one night unfold ↓
           </button>
+          <p className="ll-disclaim">Sepolia testnet · {DISCLAIMER}</p>
         </div>
         <div className="ll-hint">
           Everything here is ciphertext

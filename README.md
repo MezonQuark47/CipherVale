@@ -14,7 +14,7 @@ Built on the Zama Protocol (FHEVM) · deployed on Sepolia.
 
 > This project is not audited, endorsed or operated by Zama. Use at your own risk.
 
-- Live demo: _TBD_
+- Live demo: **[ciphervale.vercel.app](https://ciphervale.vercel.app)** (Sepolia; press **Play now** to play a full table with four bots)
 - Video: _TBD_
 
 ## Highlights

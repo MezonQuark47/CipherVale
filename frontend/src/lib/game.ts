@@ -178,7 +178,12 @@ export function useGame(id: bigint | null) {
 /** Newest game snapshot seen per table, so a lagging RPC node can never move the table backwards. */
 const latestSnapshot = new Map<string, { progress: number; data: unknown }>();
 
-export type LobbyRow = GameView & { players: Address[] };
+/** `age`: seconds since the table was opened (from its GameCreated block; 0 when unknown). */
+export type LobbyRow = GameView & { players: Address[]; age: number };
+
+/** Block each table was opened in, read once per table. */
+const createdBlock = new Map<string, bigint>();
+const SECONDS_PER_BLOCK = 12;
 
 export function useGames() {
   const client = usePublicClient();
@@ -195,9 +200,23 @@ export function useGames() {
             client!.readContract({ address: GAME, abi: GAME_ABI, functionName: "getGame", args: [id] }),
             client!.readContract({ address: GAME, abi: GAME_ABI, functionName: "getPlayers", args: [id] }),
           ]);
-          return { ...parseGame(id, g as Record<string, unknown>), players: players as Address[] };
+          return { ...parseGame(id, g as Record<string, unknown>), players: players as Address[], age: 0 };
         }),
       );
+      // Table ages let the lobby leave out tables nobody ever started.
+      try {
+        if (ids.some((id) => !createdBlock.has(id.toString()))) {
+          const logs = await client!.getContractEvents({ address: GAME, abi: GAME_ABI, eventName: "GameCreated", fromBlock: DEPLOY_BLOCK });
+          for (const l of logs as unknown as { args: { gameId: bigint }; blockNumber: bigint }[]) createdBlock.set(l.args.gameId.toString(), l.blockNumber);
+        }
+        const head = await client!.getBlockNumber();
+        for (const r of rows) {
+          const b = createdBlock.get(r.id.toString());
+          if (b !== undefined && head > b) r.age = Number(head - b) * SECONDS_PER_BLOCK;
+        }
+      } catch {
+        /* ages are a nicety; the list works without them */
+      }
       return rows;
     },
   });
