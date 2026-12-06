@@ -16,6 +16,7 @@ services:
       # Test-only mnemonic for the bot wallets (HD indices 1..7). Never a wallet with real funds.
       - key: MNEMONIC
         sync: false
-      # Comma-separated origins allowed to call /fill, e.g. https://ciphervale.vercel.app
+      # Comma-separated origins allowed to call the service, e.g. https://ciphervale.vercel.app
+      # Optional: PLAYER_DRIP_ETH (default 0.005) and PLAYER_DRIPS_PER_HOUR (default 20) tune the player gas drip.
       - key: ALLOWED_ORIGINS
         sync: false

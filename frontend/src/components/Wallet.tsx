@@ -4,6 +4,7 @@ import { useAccount, useConnect, useConnection, useDisconnect, useReadContract, 
 import { sepolia } from "wagmi/chains";
 import { TOKEN, TOKEN_ABI } from "../config";
 import { formatVale, shortAddr, useFhe, useGameTx } from "../lib/game";
+import { PUBLIC_FAUCET, useGas } from "../lib/gas";
 
 export function WalletButton() {
   const { address, isConnected } = useAccount();
@@ -22,6 +23,7 @@ export function WalletButton() {
   }
   return (
     <div className="wallet">
+      <GasPill />
       <ValePurse />
       <button className="wallet-addr mono" title="Disconnect" onClick={() => disconnect()}>
         {shortAddr(address)}
@@ -90,6 +92,42 @@ function WalletPicker({
         </div>
       )}
     </div>
+  );
+}
+
+/** Shown only when the wallet is short of Sepolia ETH: one click asks the drip for some. */
+function GasPill() {
+  const gas = useGas();
+  const { step, error, amount } = gas.drip;
+  if (step === "asking" || step === "waiting") {
+    return (
+      <span className="gas-pill busy" role="status">
+        <span className="spinner" /> {step === "asking" ? "Asking for test ETH…" : `${amount} test ETH on its way…`}
+      </span>
+    );
+  }
+  if (step === "done" && amount && !gas.low) return <span className="gas-pill ok">✓ {amount} test ETH received</span>;
+  if (!gas.low) return null;
+  if (!gas.canDrip || step === "error") {
+    return (
+      <span className="gas-pill warn" title={error}>
+        {gas.canDrip && error ? `${error} ` : "Low on Sepolia ETH · "}
+        {gas.canDrip && (
+          <button className="link" onClick={() => void gas.ask()}>
+            retry
+          </button>
+        )}
+        {gas.canDrip && " · "}
+        <a href={PUBLIC_FAUCET} target="_blank" rel="noreferrer">
+          public faucet ↗
+        </a>
+      </span>
+    );
+  }
+  return (
+    <button className="gas-pill warn" onClick={() => void gas.ask()} title={`Your wallet holds ${gas.eth} Sepolia ETH`}>
+      Low on Sepolia ETH · <b>get some free</b>
+    </button>
   );
 }
 

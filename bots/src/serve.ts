@@ -2,6 +2,8 @@
 //   npm run serve            (PORT, ALLOWED_ORIGINS, MNEMONIC, SEPOLIA_RPC_URL from the environment)
 // POST /fund {"addresses": ["0x…", …]}       sends a little Sepolia gas to browser bots (the default path:
 //                                            bots play inside the player's tab, see frontend/src/lib/browserBots.ts)
+// POST /drip {"address": "0x…"}              sends a new player enough Sepolia gas for a few games
+//                                            (only when their balance is low; once a day per address and per IP)
 // POST /fill {"gameId": "12", "count": 3}   seats server-side bot wallets and plays them (needs a real CPU)
 // GET  /health                              free bots and active tables
 // Bots are ordinary players: each wallet only decrypts its own role. Nothing here decides outcomes.
@@ -53,6 +55,59 @@ async function fund(raw: unknown) {
   const sent = await job;
   console.log(`[serve] funded ${sent.length}/${list.length} browser bots`);
   return { status: 200, body: { funded: sent.length, each: formatEther(DRIP) } };
+}
+
+// Gas drip for players who arrive with an empty Sepolia wallet. Hosting and playing a few games
+// costs far less than this at normal Sepolia gas prices.
+const PLAYER_DRIP = parseEther(process.env.PLAYER_DRIP_ETH ?? "0.005");
+const PLAYER_LOW = PLAYER_DRIP / 2n;
+const PLAYER_DRIPS_PER_HOUR = Number(process.env.PLAYER_DRIPS_PER_HOUR ?? 20);
+const DAY = 24 * 3_600_000;
+const playerDrips: number[] = [];
+const lastByAddress = new Map<string, number>();
+const byIp = new Map<string, number[]>();
+
+function clientIp(req: IncomingMessage) {
+  const fwd = req.headers["x-forwarded-for"];
+  const first = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim();
+  return first || req.socket.remoteAddress || "?";
+}
+
+async function drip(raw: unknown, ip: string) {
+  if (typeof raw !== "string" || !isAddress(raw)) return { status: 400, body: { error: "Send one wallet address." } };
+  const to = raw as Address;
+  const now = Date.now();
+  const balance = await publicClient.getBalance({ address: to });
+  if (balance >= PLAYER_LOW) return { status: 200, body: { funded: false, reason: "enough", balance: formatEther(balance) } };
+
+  const key = to.toLowerCase();
+  if (now - (lastByAddress.get(key) ?? 0) < DAY) return { status: 429, body: { error: "This wallet already got gas today." } };
+  const fromIp = (byIp.get(ip) ?? []).filter((t) => now - t < DAY);
+  if (fromIp.length >= 3) return { status: 429, body: { error: "Gas was already sent to three wallets from here today." } };
+  while (playerDrips.length && playerDrips[0] < now - 3_600_000) playerDrips.shift();
+  if (playerDrips.length >= PLAYER_DRIPS_PER_HOUR) return { status: 429, body: { error: "The gas drip is resting. Try again in a while." } };
+
+  // Book the drip before sending, so parallel requests cannot pass the checks twice.
+  lastByAddress.set(key, now);
+  byIp.set(ip, [...fromIp, now]);
+  playerDrips.push(now);
+  const job = funding.then(async () => {
+    const hash = await funderWallet.sendTransaction({ to, value: PLAYER_DRIP });
+    await publicClient.waitForTransactionReceipt({ hash });
+    return hash;
+  });
+  funding = job.catch(() => undefined);
+  try {
+    const hash = await job;
+    console.log(`[serve] dripped ${formatEther(PLAYER_DRIP)} ETH to player ${to}`);
+    return { status: 200, body: { funded: true, amount: formatEther(PLAYER_DRIP), tx: hash } };
+  } catch (e) {
+    // Nothing was sent: let them try again.
+    lastByAddress.delete(key);
+    byIp.set(ip, fromIp);
+    playerDrips.pop();
+    throw e;
+  }
 }
 
 const busy = new Map<number, string>(); // bot index -> game id
@@ -140,6 +195,11 @@ createServer(async (req, res) => {
     if (req.method === "POST" && req.url?.startsWith("/fund")) {
       const body = await readBody(req);
       const r = await fund(body.addresses);
+      return send(res, r.status, r.body);
+    }
+    if (req.method === "POST" && req.url?.startsWith("/drip")) {
+      const body = await readBody(req);
+      const r = await drip(body.address, clientIp(req));
       return send(res, r.status, r.body);
     }
     if (req.method === "POST" && req.url?.startsWith("/fill")) {
