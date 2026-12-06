@@ -1,27 +1,14 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
-import { parseEventLogs, parseUnits } from "viem";
-import { useAccount, usePublicClient } from "wagmi";
-import { GAME_ABI, IS_DEPLOYED, TOKEN } from "../config";
-import { Phase, formatVale, shortAddr, useGameTx, useGames, type LobbyRow } from "../lib/game";
+import { IS_DEPLOYED } from "../config";
+import { CreateTable, TableList } from "./Lobby";
 
 gsap.registerPlugin(ScrollTrigger);
 
 const HEX = "0123456789abcdef";
 const rnd = (n: number) => Array.from({ length: n }, () => HEX[(Math.random() * 16) | 0]).join("");
-
-const PHASE_LABEL: Record<number, string> = {
-  [Phase.Lobby]: "open",
-  [Phase.Night]: "night",
-  [Phase.NightReveal]: "dawn",
-  [Phase.Day]: "day",
-  [Phase.DayReveal]: "verdict",
-  [Phase.FinalReveal]: "unmasking",
-  [Phase.Ended]: "ended",
-  [Phase.Cancelled]: "cancelled",
-};
 
 // ---------------------------------------------------------------------------------------------
 // Static scenery (SVG strings, built once)
@@ -416,9 +403,9 @@ export function Landing({ open }: { open: (id: bigint) => void }) {
             the dark. Only <em>your own lantern</em> can read your own secret.
           </p>
           <div className="ctas">
-            <button className="ll-fire" onClick={() => go("#ll-tables")}>
+            <a className="ll-fire" href="#/tables">
               Take a seat
-            </button>
+            </a>
             <button className="ll-ghost" onClick={() => go("#ll-rite")}>
               Watch a night unfold
             </button>
@@ -521,7 +508,10 @@ export function Landing({ open }: { open: (id: bigint) => void }) {
       <section className="ll-tables" id="ll-tables">
         <div>
           <h2>Lanterns lit tonight</h2>
-          {IS_DEPLOYED ? <TableList open={open} /> : <p className="ll-empty">Contracts are not deployed yet.</p>}
+          {IS_DEPLOYED ? <TableList open={open} limit={5} /> : <p className="ll-empty">Contracts are not deployed yet.</p>}
+          <a className="ll-ghost ll-all" href="#/tables">
+            See every table →
+          </a>
         </div>
         {IS_DEPLOYED && <CreateTable open={open} />}
       </section>
@@ -529,111 +519,3 @@ export function Landing({ open }: { open: (id: bigint) => void }) {
   );
 }
 
-// ---------------------------------------------------------------------------------------------
-// Tables (live from Sepolia)
-// ---------------------------------------------------------------------------------------------
-
-function TableList({ open }: { open: (id: bigint) => void }) {
-  const { data, isLoading } = useGames();
-  const { address } = useAccount();
-  const rows = (data ?? []).filter((g) => g.phase !== Phase.Cancelled);
-  // The list changes the page height; let the pinned sections re-measure.
-  useEffect(() => {
-    ScrollTrigger.refresh();
-  }, [rows.length]);
-  if (isLoading) return <p className="ll-empty">Reading the valley…</p>;
-  if (!rows.length) return <p className="ll-empty">No tables yet. Light the first one.</p>;
-  return (
-    <div>
-      {rows.slice(0, 12).map((g) => (
-        <TableRow key={g.id.toString()} g={g} mine={g.players.some((p) => p.toLowerCase() === address?.toLowerCase())} open={open} />
-      ))}
-    </div>
-  );
-}
-
-function TableRow({ g, mine, open }: { g: LobbyRow; mine: boolean; open: (id: bigint) => void }) {
-  const openSeat = g.phase === Phase.Lobby;
-  return (
-    <button className="ll-trow" onClick={() => open(g.id)} title={`host ${shortAddr(g.host)}`}>
-      <span className="no">№ {g.id.toString()}</span>
-      <span className="ll-flames">
-        {[...Array(g.maxPlayers).keys()].map((i) => (
-          <i key={i} className={i < g.playerCount ? "on" : ""} style={{ transitionDelay: `${i * 70}ms` }} />
-        ))}
-      </span>
-      <span className={`st ${openSeat ? "open" : ""}`}>
-        {PHASE_LABEL[g.phase]}
-        {g.withJester && <span className="tag">jester</span>}
-      </span>
-      <span>{g.entryFee > 0n ? `${formatVale(g.entryFee)} VALE` : "free"}</span>
-      <span className="go">{mine ? "Your seat →" : openSeat ? "Take a seat →" : "Watch →"}</span>
-    </button>
-  );
-}
-
-function CreateTable({ open }: { open: (id: bigint) => void }) {
-  const { isConnected } = useAccount();
-  const client = usePublicClient();
-  const tx = useGameTx();
-  const [max, setMax] = useState(7);
-  const [times, setTimes] = useState<[number, number]>([90, 150]);
-  const [fee, setFee] = useState("");
-  const [jester, setJester] = useState(false);
-
-  async function create() {
-    const amount = fee ? parseUnits(fee, 6) : 0n;
-    const hash = await tx.send("createGame", [max, times[0], times[1], amount ? TOKEN : "0x0000000000000000000000000000000000000000", amount, jester]);
-    if (hash) {
-      // Take the id from the receipt; a load-balanced RPC may still serve stale state right after mining.
-      const receipt = await client!.getTransactionReceipt({ hash });
-      const [created] = parseEventLogs({ abi: GAME_ABI, logs: receipt.logs, eventName: "GameCreated" }) as unknown as { args: { gameId: bigint } }[];
-      open(created.args.gameId);
-    }
-  }
-
-  return (
-    <div className="ll-open">
-      <h3>Open a table</h3>
-      <div className="ll-field">
-        <span className="lbl">Souls · {max >= 7 ? "2 Shades" : "1 Shade"}</span>
-        <div className="ll-seg">
-          {[5, 6, 7, 8].map((n) => (
-            <button key={n} className={max === n ? "on" : ""} onClick={() => setMax(n)}>
-              {n}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="ll-field">
-        <span className="lbl">Night · Day (seconds)</span>
-        <div className="ll-seg">
-          {([[60, 90], [90, 150], [120, 240], [180, 360]] as [number, number][]).map((t) => (
-            <button key={t[0]} className={times[0] === t[0] ? "on" : ""} onClick={() => setTimes(t)}>
-              {t[0]} · {t[1]}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="ll-field">
-        <label htmlFor="ll-fee">Entry fee (confidential VALE)</label>
-        <input id="ll-fee" inputMode="decimal" placeholder="0 — free table" value={fee} onChange={(e) => setFee(e.target.value.replace(/[^0-9.]/g, ""))} />
-      </div>
-      <div className="ll-field">
-        <button className={`ll-toggle ${jester ? "on" : ""}`} onClick={() => setJester(!jester)} aria-pressed={jester}>
-          <i />
-          <span>
-            Invite a <b>Jester</b>, who wins only if the village banishes them. The game then goes on.
-          </span>
-        </button>
-      </div>
-      <button className="ll-fire" style={{ width: "100%", marginTop: 8 }} disabled={!isConnected || tx.busy} onClick={create}>
-        {!isConnected ? "Connect a wallet first" : tx.busy ? "Lighting…" : "Light the table"}
-      </button>
-      {tx.error && <p className="error">{tx.error}</p>}
-      <p className="fine" style={{ marginTop: 14 }}>
-        With a fee, players join with an encrypted ERC-7984 transfer. Winners split the encrypted pot.
-      </p>
-    </div>
-  );
-}

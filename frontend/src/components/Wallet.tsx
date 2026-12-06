@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Hex } from "viem";
 import { useAccount, useConnect, useConnection, useDisconnect, useReadContract, useSwitchChain } from "wagmi";
 import { sepolia } from "wagmi/chains";
@@ -47,6 +47,12 @@ function WalletPicker({
 }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Any "Connect a wallet" button in the app opens this picker.
+  useEffect(() => {
+    const show = () => setOpen(true);
+    addEventListener("ll:connect", show);
+    return () => removeEventListener("ll:connect", show);
+  }, []);
   // The generic "Injected" connector duplicates a discovered wallet; show it only if nothing was discovered.
   const discovered = connectors.filter((c) => c.type === "injected" && c.id !== "injected");
   const list = discovered.length ? discovered : connectors;

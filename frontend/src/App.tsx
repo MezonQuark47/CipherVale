@@ -4,6 +4,7 @@ import { HowToPlay } from "./components/HowToPlay";
 import { Landing } from "./components/Landing";
 import { Starfield } from "./components/Starfield";
 import { Table } from "./components/Table";
+import { TablesPage } from "./components/TablesPage";
 import { WalletButton } from "./components/Wallet";
 import { DISCLAIMER, EXPLORER, GAME } from "./config";
 import { sound, useSoundEnabled } from "./lib/sound";
@@ -19,9 +20,13 @@ function firstVisit(): boolean {
   }
 }
 
-function readRoute(): bigint | null {
+type Route = { page: "landing" } | { page: "tables" } | { page: "table"; id: bigint };
+
+function readRoute(): Route {
   const m = /^#\/table\/(\d+)/.exec(window.location.hash);
-  return m ? BigInt(m[1]) : null;
+  if (m) return { page: "table", id: BigInt(m[1]) };
+  if (window.location.hash.startsWith("#/tables")) return { page: "tables" };
+  return { page: "landing" };
 }
 
 /** The bar turns solid once you scroll, and slides away while you scroll down. */
@@ -41,26 +46,32 @@ function useNavState() {
 }
 
 export default function App() {
-  const [tableId, setTableId] = useState<bigint | null>(readRoute);
-  const [howto, setHowto] = useState(firstVisit);
+  const [route, setRoute] = useState<Route>(readRoute);
+  // The landing page tells the story itself; the guide opens the first time someone reaches the tables.
+  const [howto, setHowto] = useState(() => route.page !== "landing" && firstVisit());
   const soundOn = useSoundEnabled();
   const nav = useNavState();
 
   useEffect(() => {
-    const onHash = () => setTableId(readRoute());
+    if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+    const onHash = () => {
+      const r = readRoute();
+      setRoute(r);
+      window.scrollTo({ top: 0 });
+      if (r.page !== "landing" && firstVisit()) setHowto(true);
+    };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
   const open = (id: bigint) => {
     window.location.hash = `#/table/${id}`;
-    window.scrollTo({ top: 0 });
   };
-  const landing = tableId === null;
+  const landing = route.page === "landing";
 
   return (
     <div className="app">
-      {landing && <Starfield />}
+      {route.page !== "table" && <Starfield />}
 
       <header className={`topbar ll-nav ${nav.solid ? "solid" : ""} ${nav.hide && landing ? "hide" : ""}`}>
         <a className="wordmark" href="#/">
@@ -75,13 +86,13 @@ export default function App() {
               <button className="nav-link" onClick={() => scrollToChapter("#ll-cast")}>
                 The cast
               </button>
-              <button className="nav-link" onClick={() => scrollToChapter("#ll-tables")}>
-                Tables
-              </button>
             </>
           ) : (
-            <a href="#/">Tables</a>
+            <a href="#/">The story</a>
           )}
+          <a href="#/tables" className={route.page === "tables" ? "on" : ""}>
+            Tables
+          </a>
           <button className="nav-link" onClick={() => setHowto(true)}>
             How to play
           </button>
@@ -97,8 +108,10 @@ export default function App() {
         <WalletButton />
       </header>
 
-      <ErrorBoundary label={landing ? "the landing page" : "this table"} key={String(tableId)}>
-        {landing ? <Landing open={open} /> : <Table id={tableId} back={() => (window.location.hash = "#/")} />}
+      <ErrorBoundary label={route.page === "table" ? "this table" : "this page"} key={route.page === "table" ? String(route.id) : route.page}>
+        {route.page === "landing" && <Landing open={open} />}
+        {route.page === "tables" && <TablesPage open={open} />}
+        {route.page === "table" && <Table id={route.id} back={() => (window.location.hash = "#/tables")} />}
       </ErrorBoundary>
 
       {howto && <HowToPlay onClose={() => setHowto(false)} />}
