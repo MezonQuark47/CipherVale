@@ -4,6 +4,7 @@ import { finalizeEvent, generateSecretKey } from "nostr-tools/pure";
 import { SimplePool } from "nostr-tools/pool";
 import { useCallback, useEffect, useState } from "react";
 import { GAME } from "../config";
+import { chainNow } from "./clock";
 
 export const TALK_RELAYS = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net"];
 export const TALK_KIND = 4242; // regular (stored) app-specific kind, so late joiners see history
@@ -51,7 +52,7 @@ export function useTableTalk(gameId: bigint) {
     const seen = new Set<string>();
     const sub = getPool().subscribeMany(
       TALK_RELAYS,
-      { kinds: [TALK_KIND], "#t": [talkTopic(gameId)], since: Math.floor(Date.now() / 1000) - HISTORY_SECONDS },
+      { kinds: [TALK_KIND], "#t": [talkTopic(gameId)], since: chainNow() - HISTORY_SECONDS },
       {
         onevent: (ev) => {
           if (seen.has(ev.id)) return;
@@ -75,7 +76,7 @@ export function useTableTalk(gameId: bigint) {
       const ev = finalizeEvent(
         {
           kind: TALK_KIND,
-          created_at: Math.floor(Date.now() / 1000),
+          created_at: chainNow(),
           tags: [["t", talkTopic(gameId)]],
           content: JSON.stringify({ g: gameId.toString(), s: seat, a: address, m: text.slice(0, 280) }),
         },

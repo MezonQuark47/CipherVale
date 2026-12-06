@@ -1,3 +1,4 @@
+import { chainNow } from "./clock";
 import { Phase, type LobbyRow } from "./game";
 
 export const PHASE_LABEL: Record<number, string> = {
@@ -20,7 +21,7 @@ const STALL_SECONDS = 30 * 60;
 const seenTimed = new Map<string, number>();
 // A table still gathering players after this long was left by its host: nobody will deal the roles.
 const ABANDONED_LOBBY_SECONDS = 6 * 3600;
-export const isStalled = (g: LobbyRow, now = Date.now() / 1000) => {
+export const isStalled = (g: LobbyRow, now = chainNow()) => {
   if (g.phase === Phase.Lobby) return g.age > ABANDONED_LOBBY_SECONDS;
   if (g.phase < Phase.Lobby || g.phase >= Phase.Ended) return false;
   const id = g.id.toString();

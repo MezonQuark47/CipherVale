@@ -2,6 +2,7 @@
 // A name is a display label only; game identity is always the wallet address.
 import { finalizeEvent } from "nostr-tools/pure";
 import { useCallback, useEffect, useState } from "react";
+import { chainNow } from "./clock";
 import { getPool, talkKey, TALK_RELAYS } from "./talk";
 
 const NAME_KIND = 4243;
@@ -43,7 +44,7 @@ export async function publishName(address: string, raw: string) {
   const ev = finalizeEvent(
     {
       kind: NAME_KIND,
-      created_at: Math.floor(Date.now() / 1000),
+      created_at: chainNow(),
       tags: [
         ["t", NAME_TAG],
         ["a", address.toLowerCase()],

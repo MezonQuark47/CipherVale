@@ -6,6 +6,7 @@ import { BaseError, ContractFunctionRevertedError, encodeAbiParameters, type Add
 import { useAccount, useConnection, usePublicClient, useReadContracts, useSwitchChain, useWriteContract } from "wagmi";
 import { sepolia } from "wagmi/chains";
 import { DEPLOY_BLOCK, GAME, GAME_ABI, TOKEN, TOKEN_ABI, zamaConfig } from "../config";
+import { chainNow } from "./clock";
 
 /**
  * The wallet may sit on any network (e.g. BNB Chain). Before anything is signed we move it to
@@ -181,9 +182,26 @@ const latestSnapshot = new Map<string, { progress: number; data: unknown }>();
 /** `age`: seconds since the table was opened (from its GameCreated block; 0 when unknown). */
 export type LobbyRow = GameView & { players: Address[]; age: number };
 
-/** Block each table was opened in, read once per table. */
+/** Block each table was opened in: read once per table, then kept in this browser. */
 const createdBlock = new Map<string, bigint>();
 const SECONDS_PER_BLOCK = 12;
+const CREATED_KEY = `cv:created:${GAME}`;
+
+try {
+  const saved = JSON.parse(localStorage.getItem(CREATED_KEY) ?? "{}") as Record<string, string>;
+  for (const [id, b] of Object.entries(saved)) createdBlock.set(id, BigInt(b));
+} catch {
+  /* storage unavailable */
+}
+
+function rememberCreated(entries: [string, bigint][]) {
+  for (const [id, b] of entries) createdBlock.set(id, b);
+  try {
+    localStorage.setItem(CREATED_KEY, JSON.stringify(Object.fromEntries([...createdBlock].map(([id, b]) => [id, b.toString()]))));
+  } catch {
+    /* storage unavailable */
+  }
+}
 
 export function useGames() {
   const client = usePublicClient();
@@ -207,7 +225,7 @@ export function useGames() {
       try {
         if (ids.some((id) => !createdBlock.has(id.toString()))) {
           const logs = await client!.getContractEvents({ address: GAME, abi: GAME_ABI, eventName: "GameCreated", fromBlock: DEPLOY_BLOCK });
-          for (const l of logs as unknown as { args: { gameId: bigint }; blockNumber: bigint }[]) createdBlock.set(l.args.gameId.toString(), l.blockNumber);
+          rememberCreated((logs as unknown as { args: { gameId: bigint }; blockNumber: bigint }[]).map((l) => [l.args.gameId.toString(), l.blockNumber]));
         }
         const head = await client!.getBlockNumber();
         for (const r of rows) {
@@ -256,14 +274,19 @@ export function useChronicle(id: bigint | null) {
     refetchInterval: 5000,
     refetchIntervalInBackground: true,
     queryFn: async (): Promise<ChronicleEntry[]> => {
-      const created = await client!.getContractEvents({
-        address: GAME,
-        abi: GAME_ABI,
-        eventName: "GameCreated",
-        args: { gameId: id },
-        fromBlock: DEPLOY_BLOCK,
-      });
-      const fromBlock = created[0]?.blockNumber ?? DEPLOY_BLOCK;
+      // The table's first block is looked up once; after that each refresh reads only this table's range.
+      let fromBlock = createdBlock.get(id!.toString());
+      if (fromBlock === undefined) {
+        const created = await client!.getContractEvents({
+          address: GAME,
+          abi: GAME_ABI,
+          eventName: "GameCreated",
+          args: { gameId: id },
+          fromBlock: DEPLOY_BLOCK,
+        });
+        fromBlock = created[0]?.blockNumber ?? DEPLOY_BLOCK;
+        if (created[0]) rememberCreated([[id!.toString(), fromBlock]]);
+      }
       const logs = await client!.getContractEvents({ address: GAME, abi: GAME_ABI, args: { gameId: id }, fromBlock });
       return (logs as unknown as { eventName: string; args: Record<string, unknown>; blockNumber: bigint; transactionHash: Hex; logIndex: number }[])
         .filter((l) => CHRONICLE_EVENTS.includes(l.eventName))
@@ -272,10 +295,11 @@ export function useChronicle(id: bigint | null) {
   });
 }
 
+/** Sepolia time in seconds, ticking. Deadlines are block timestamps, so never the computer's own clock. */
 export function useNow(intervalMs = 1000) {
-  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  const [now, setNow] = useState(chainNow);
   useEffect(() => {
-    const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), intervalMs);
+    const t = setInterval(() => setNow(chainNow()), intervalMs);
     return () => clearInterval(t);
   }, [intervalMs]);
   return now;

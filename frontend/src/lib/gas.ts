@@ -1,9 +1,9 @@
 // Free Sepolia gas for players who arrive with an empty wallet (bot service POST /drip).
 import { useCallback, useSyncExternalStore } from "react";
-import { createPublicClient, formatEther, http, parseEther, type Address } from "viem";
+import { createPublicClient, formatEther, parseEther, type Address } from "viem";
 import { useAccount, useBalance } from "wagmi";
 import { sepolia } from "wagmi/chains";
-import { RPC_URL } from "../config";
+import { rpcTransport } from "../config";
 import { BOT_SERVICE } from "./bots";
 import { sleep } from "./ticker";
 
@@ -18,7 +18,7 @@ const set = (s: DripState) => {
   state = s;
   listeners.forEach((l) => l());
 };
-const client = createPublicClient({ chain: sepolia, transport: http(RPC_URL) });
+const client = createPublicClient({ chain: sepolia, transport: rpcTransport() });
 
 /** Asks the bot service for gas and waits until the wallet shows it (load-balanced RPC nodes lag). */
 export async function requestGas(address: Address): Promise<boolean> {

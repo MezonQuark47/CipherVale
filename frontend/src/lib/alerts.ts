@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { Phase, type GameView } from "./game";
 import { sound } from "./sound";
+import { chainNow } from "./clock";
 import { every } from "./ticker";
 
 const KEY = "cv:alerts";
@@ -133,7 +134,7 @@ export function useTabAlerts(opts: { game: GameView | undefined; me: number | nu
         if (!document.hidden) return;
         refetchRef.current();
         const { call: c, phaseKey: k, deadline, timed } = latest.current;
-        const left = deadline - Math.floor(Date.now() / 1000);
+        const left = deadline - chainNow();
         if (timed && c && left > 0 && left <= 20 && warned.current !== k) {
           warned.current = k;
           raise(`${left} seconds left — ${c.split(" — ")[1] ?? c}`, `cv-${k}-last`);

@@ -1,13 +1,21 @@
 import { createConfig as createZamaConfig } from "@zama-fhe/react-sdk/wagmi";
 import { sepolia as sepoliaFhe } from "@zama-fhe/sdk/chains";
 import { web } from "@zama-fhe/sdk/web";
-import type { Abi, Address } from "viem";
-import { createConfig, http } from "wagmi";
+import { fallback, http, type Abi, type Address } from "viem";
+import { createConfig } from "wagmi";
 import { injected } from "wagmi/connectors";
 import { sepolia } from "wagmi/chains";
 import deployment from "./contracts/deployment.json";
 
 export const RPC_URL = import.meta.env.VITE_SEPOLIA_RPC_URL || "https://ethereum-sepolia-rpc.publicnode.com";
+export const FALLBACK_RPC_URL = import.meta.env.VITE_SEPOLIA_FALLBACK_RPC_URL || "https://sepolia.gateway.tenderly.co";
+
+/**
+ * Every read goes to RPC_URL first and to FALLBACK_RPC_URL when it fails. Some publicnode nodes refuse
+ * logs older than a few days ("pruned history unavailable"), which hid the history of older tables;
+ * Tenderly's public gateway serves the full range.
+ */
+export const rpcTransport = () => fallback([http(RPC_URL), http(FALLBACK_RPC_URL)]);
 
 type Deployed = { address: Address | null; deployBlock?: number | null; abi: Abi };
 const d = deployment as unknown as { Ciphervale: Deployed; ValeToken: Deployed };
@@ -25,7 +33,7 @@ export const DISCLAIMER = "This project is not audited, endorsed or operated by 
 export const wagmiConfig = createConfig({
   chains: [sepolia],
   connectors: [injected()],
-  transports: { [sepolia.id]: http(RPC_URL) },
+  transports: { [sepolia.id]: rpcTransport() },
 });
 
 export const zamaConfig = createZamaConfig({

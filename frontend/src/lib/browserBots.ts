@@ -10,10 +10,10 @@ import { sepolia as sepoliaFhe } from "@zama-fhe/sdk/chains";
 import { createConfig } from "@zama-fhe/sdk/viem";
 import { web } from "@zama-fhe/sdk/web";
 import { finalizeEvent, generateSecretKey } from "nostr-tools/pure";
-import { createPublicClient, createWalletClient, http, isAddress, type Address, type Hex, type WalletClient } from "viem";
+import { createPublicClient, createWalletClient, isAddress, type Address, type Hex, type WalletClient } from "viem";
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
-import { GAME, GAME_ABI, RPC_URL } from "../config";
+import { GAME, GAME_ABI, rpcTransport } from "../config";
 import { BOT_SERVICE } from "./bots";
 import {
   ABSTAIN,
@@ -29,12 +29,13 @@ import {
 import { Phase, parseGame, type GameView } from "./game";
 import { getPool, talkTopic, TALK_KIND, TALK_RELAYS } from "./talk";
 // Bots keep their pace while the player looks at another tab.
+import { chainNow } from "./clock";
 import { sleep } from "./ticker";
 
 const NO_SEAT = 255;
 const POLL_MS = 4000;
 const ZERO = ("0x" + "0".repeat(64)) as Hex;
-const publicClient = createPublicClient({ chain: sepolia, transport: http(RPC_URL) });
+const publicClient = createPublicClient({ chain: sepolia, transport: rpcTransport() });
 const short = (e: unknown) => String((e as Error)?.message ?? e).split(/\r?\n/)[0].slice(0, 140);
 
 // ---------------------------------------------------------------------------------------------
@@ -81,7 +82,7 @@ class Bot {
 
   constructor(key: Hex, index: number) {
     this.account = privateKeyToAccount(key);
-    this.wallet = createWalletClient({ account: this.account, chain: sepolia, transport: http(RPC_URL) });
+    this.wallet = createWalletClient({ account: this.account, chain: sepolia, transport: rpcTransport() });
     this.label = `bot ${index + 1}`;
   }
 
@@ -127,7 +128,7 @@ class Bot {
     const ev = finalizeEvent(
       {
         kind: TALK_KIND,
-        created_at: Math.floor(Date.now() / 1000),
+        created_at: chainNow(),
         tags: [["t", talkTopic(gameId)]],
         content: JSON.stringify({ g: gameId.toString(), s: this.seat, a: this.address, m: text.slice(0, 280) }),
       },
@@ -241,7 +242,7 @@ export class BrowserBotTable {
   async play() {
     this.talkSub = getPool().subscribeMany(
       TALK_RELAYS,
-      { kinds: [TALK_KIND], "#t": [talkTopic(this.gameId)], since: Math.floor(Date.now() / 1000) - 3600 },
+      { kinds: [TALK_KIND], "#t": [talkTopic(this.gameId)], since: chainNow() - 3600 },
       {
         onevent: (ev) => {
           try {
@@ -299,7 +300,7 @@ export class BrowserBotTable {
     };
 
     const alive = aliveSeats(g);
-    const now = Math.floor(Date.now() / 1000);
+    const now = chainNow();
     const phaseOver = g.actedMask === g.aliveMask || now >= g.deadline;
     const keeper = seated.find((b) => alive.includes(b.seat)) ?? seated[0];
     const aliveShades = g.shadeCount - g.deadShades;

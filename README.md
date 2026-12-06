@@ -154,7 +154,10 @@ npm run serve                 # gas for browser bots and new players (PORT, ALLO
 
 - **Web app (Vercel):** import the repo, root directory `frontend`, framework Vite. Set
   `VITE_BOT_SERVICE_URL` to the bot service URL. `vercel.json` adds the COOP/COEP headers the
-  Zama SDK uses for multithreaded encryption.
+  Zama SDK uses for multithreaded encryption. Reads go to `VITE_SEPOLIA_RPC_URL` (default publicnode)
+  and fall back to `VITE_SEPOLIA_FALLBACK_RPC_URL` (default Tenderly's public gateway), since some
+  publicnode nodes refuse logs older than a few days. Timers follow Sepolia's block clock, not the
+  player's computer clock.
 - **Bot faucet (Render, free plan):** `render.yaml` is a ready Blueprint (root `bots`,
   `npm run serve`). Set `MNEMONIC` (test-only funder wallet) and `ALLOWED_ORIGINS` (the web app URL).
   Optional budgets: `PLAYER_DRIP_ETH` (0.005), `PLAYER_DRIPS_PER_HOUR` (20), `PLAYER_DRIPS_PER_DAY` (30),
