@@ -157,7 +157,10 @@ npm run serve                 # gas for browser bots and new players (PORT, ALLO
   Zama SDK uses for multithreaded encryption.
 - **Bot faucet (Render, free plan):** `render.yaml` is a ready Blueprint (root `bots`,
   `npm run serve`). Set `MNEMONIC` (test-only funder wallet) and `ALLOWED_ORIGINS` (the web app URL).
-  Optional: `PLAYER_DRIP_ETH` (default 0.005) and `PLAYER_DRIPS_PER_HOUR` (default 20) for the player drip.
+  Optional budgets: `PLAYER_DRIP_ETH` (0.005), `PLAYER_DRIPS_PER_HOUR` (20), `PLAYER_DRIPS_PER_DAY` (30),
+  `PLAYER_DRIP_RESERVE_ETH` (0.05: player drips pause below it), `BOT_DRIP_ETH` (0.001), `BOT_DRIPS_PER_HOUR` (60),
+  `BOT_DRIPS_PER_DAY` (150), `BOT_DRIPS_PER_IP_DAY` (28). Bots are only funded for the empty seats of an open free
+  table and send their unused gas back when the game ends. `SERVER_BOTS=on` re-enables server-side bots (`/fill`).
   Bots themselves run in the player's browser: FHE input proofs need a real CPU, which a free 0.1-CPU
   instance cannot provide, while a desktop browser seals a move in a few seconds.
 
@@ -170,6 +173,16 @@ and the no-repeat rule with its private notice, Oracle insights, tie-breaking, s
 forged-verdict and replay rejection, full games to every win condition, the Jester's win and
 loss, the role audit, the night-log audit, ERC-7984 fees, refunds and payouts, and an HCU budget
 check for every FHE-heavy transaction. CI runs them on every push.
+
+## Known limitations
+
+- A paid table whose host never starts it keeps the entry fees until the host cancels it: only the host may cancel
+  a table that is still gathering. Free tables have nothing at stake.
+- Table talk and nicknames live on public Nostr relays and are not signed by the wallet, so a determined user could
+  post under another seat. Actions, ballots and verdicts are onchain and cannot be spoofed.
+- One person controlling several seats can share what those seats know; no social-deduction game can prevent that.
+- The gas faucet is a convenience run by this project, with budgets per table, client IP, hour and day. When it rests,
+  players use a public Sepolia faucet.
 
 ## Disclaimer
 

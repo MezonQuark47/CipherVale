@@ -10,7 +10,7 @@ import { sepolia as sepoliaFhe } from "@zama-fhe/sdk/chains";
 import { createConfig } from "@zama-fhe/sdk/viem";
 import { web } from "@zama-fhe/sdk/web";
 import { finalizeEvent, generateSecretKey } from "nostr-tools/pure";
-import { createPublicClient, createWalletClient, http, type Address, type Hex, type WalletClient } from "viem";
+import { createPublicClient, createWalletClient, http, isAddress, type Address, type Hex, type WalletClient } from "viem";
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { GAME, GAME_ABI, RPC_URL } from "../config";
@@ -134,6 +134,16 @@ class Bot {
       this.talkKey,
     );
     await Promise.any(getPool().publish(TALK_RELAYS, ev));
+  }
+
+  /** Sends what is left of the faucet's gas back to it (keeps only the cost of this transfer). */
+  async sweep(to: Address) {
+    const balance = await publicClient.getBalance({ address: this.address });
+    const { maxFeePerGas } = await publicClient.estimateFeesPerGas();
+    const maxFee = maxFeePerGas * 2n;
+    const reserve = 21_000n * maxFee;
+    if (balance <= reserve * 2n) return;
+    await this.wallet.sendTransaction({ account: this.account, chain: sepolia, to, value: balance - reserve, gas: 21_000n, maxFeePerGas: maxFee });
   }
 
   dispose() {
@@ -276,6 +286,7 @@ export class BrowserBotTable {
       await this.verifyNightLog(seated[0]).catch(() => undefined);
       return this.finish("The game is over. Bots have left the table.");
     }
+    if (this.stopped) return;
 
     const run = (tag: string, fn: () => Promise<unknown>) => {
       const key = `${tag}@${g.phase}:${g.round}`;
@@ -379,8 +390,13 @@ export class BrowserBotTable {
     await bot.write("verifyNightLog", [this.gameId, r.abiEncodedClearValues, r.decryptionProof]);
   }
 
-  private finish(line: string) {
+  private async finish(line: string) {
+    if (this.stopped) return;
+    this.stopped = true;
     this.status(line);
+    // Unused gas goes back to the faucet, so the next table can have it.
+    const funder = await botServiceFunder();
+    if (funder) await Promise.allSettled(this.bots.map((b) => b.sweep(funder)));
     this.stop();
   }
 }
@@ -417,7 +433,8 @@ export async function createAndFundBots(gameId: bigint, extra: number, onStep?: 
     res = await fetch(`${BOT_SERVICE}/fund`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ addresses: botAddresses(keys) }),
+      // The faucet only funds bots for the empty seats of an open free table.
+      body: JSON.stringify({ gameId: gameId.toString(), addresses: botAddresses(keys) }),
       signal: AbortSignal.timeout(120_000),
     });
   } catch {
@@ -430,6 +447,7 @@ export async function createAndFundBots(gameId: bigint, extra: number, onStep?: 
 
 
 let waking: Promise<boolean> | null = null;
+let funderAddress: Address | null = null;
 /**
  * The bot service runs on a free server that sleeps after 15 idle minutes and needs up to a minute to wake.
  * Called as soon as an open table is shown, so the wait usually happens before anyone presses the button.
@@ -437,8 +455,18 @@ let waking: Promise<boolean> | null = null;
 export function wakeBotService(): Promise<boolean> {
   if (!BOT_SERVICE) return Promise.resolve(false);
   waking ??= fetch(`${BOT_SERVICE}/health`, { signal: AbortSignal.timeout(90_000) })
-    .then((r) => r.ok)
+    .then(async (r) => {
+      const body = (await r.json().catch(() => ({}))) as { funder?: string };
+      if (body.funder && isAddress(body.funder)) funderAddress = body.funder;
+      return r.ok;
+    })
     .catch(() => false)
     .finally(() => setTimeout(() => (waking = null), 5 * 60_000));
   return waking;
+}
+
+/** The faucet's address, where bots return unused gas (null if the service is unknown or asleep). */
+async function botServiceFunder(): Promise<Address | null> {
+  if (!funderAddress) await wakeBotService();
+  return funderAddress;
 }

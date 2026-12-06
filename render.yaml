@@ -17,6 +17,7 @@ services:
       - key: MNEMONIC
         sync: false
       # Comma-separated origins allowed to call the service, e.g. https://ciphervale.vercel.app
-      # Optional: PLAYER_DRIP_ETH (default 0.005) and PLAYER_DRIPS_PER_HOUR (default 20) tune the player gas drip.
+      # Optional budgets (see README, Deployment): PLAYER_DRIP_ETH, PLAYER_DRIPS_PER_HOUR, PLAYER_DRIPS_PER_DAY,
+      # PLAYER_DRIP_RESERVE_ETH, BOT_DRIP_ETH, BOT_DRIPS_PER_HOUR, BOT_DRIPS_PER_DAY, BOT_DRIPS_PER_IP_DAY.
       - key: ALLOWED_ORIGINS
         sync: false
