@@ -385,7 +385,9 @@ export class BrowserBotTable {
   private async verifyNightLog(bot: Bot) {
     const done = (await publicClient.readContract({ address: GAME, abi: GAME_ABI, functionName: "nightLogVerified", args: [this.gameId] })) as boolean;
     if (done) return;
-    const [, handles] = (await publicClient.readContract({ address: GAME, abi: GAME_ABI, functionName: "getNightLog", args: [this.gameId] })) as [number[], Hex[]];
+    const [keys, handles] = (await publicClient.readContract({ address: GAME, abi: GAME_ABI, functionName: "getNightLog", args: [this.gameId] })) as [number[], Hex[]];
+    // Nobody acted at night: the empty log is recorded without a decryption.
+    if (!keys.length) return void (await bot.write("verifyNightLog", [this.gameId, "0x", "0x"]));
     if (!handles.length) return;
     const r = await this.publicDecrypt(handles);
     await bot.write("verifyNightLog", [this.gameId, r.abiEncodedClearValues, r.decryptionProof]);

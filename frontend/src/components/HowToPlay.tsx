@@ -68,7 +68,7 @@ const STEPS = [
 ];
 
 const ROLE_CARDS = [
-  { role: 1, name: "Shade", text: "Marks a victim each night. Sees fellow Shades." },
+  { role: 1, name: "Shade", text: "Marks a victim each night. Sees fellow Shades, and cannot mark them." },
   { role: 2, name: "Oracle", text: "Learns privately whether one player is a Shade." },
   { role: 3, name: "Warden", text: "Shields one player; never the same one two nights running." },
   { role: 0, name: "Villager", text: "No power but the vote. Read the table." },

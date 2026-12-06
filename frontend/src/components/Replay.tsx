@@ -45,6 +45,8 @@ export function NightReplay(props: {
         functionName: "getNightLog",
         args: [game.id],
       })) as [number[], Hex[]];
+      // Nobody acted at night: the log is empty and is recorded as such.
+      if (!keys.length) return { entries: [] as Entry[], cleartexts: "0x" as Hex, proof: "0x" as Hex };
       if (!handles.length) throw new Error("The night log opens when the game ends.");
       const r = await publicDecrypt(handles);
       const entries: Entry[] = keys.map((k, i) => ({
@@ -94,6 +96,7 @@ export function NightReplay(props: {
         KMS signature proves each one.
       </p>
       {log.isLoading && <p className="status"><span className="spinner" /> Opening the night log…</p>}
+      {log.data && log.data.entries.length === 0 && <p className="dim">Nobody sealed a night action in this game, so the log is empty.</p>}
       {log.error && <p className="dim">{(log.error as Error).message}</p>}
       {tx.error && <p className="error">{tx.error}</p>}
       <div className="replay-nights">

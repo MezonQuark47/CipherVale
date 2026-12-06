@@ -243,7 +243,12 @@ async function verifyNightLog(gameId: bigint, bot: BotWallet) {
   for (let attempt = 1; attempt <= 5; attempt++) {
     const done = (await publicClient.readContract({ address: GAME, abi: gameAbi, functionName: "nightLogVerified", args: [gameId] })) as boolean;
     if (done) return log(bot.label, "night log already verified");
-    const [, handles] = (await publicClient.readContract({ address: GAME, abi: gameAbi, functionName: "getNightLog", args: [gameId] })) as [number[], Hex[]];
+    const [keys, handles] = (await publicClient.readContract({ address: GAME, abi: gameAbi, functionName: "getNightLog", args: [gameId] })) as [number[], Hex[]];
+    if (!keys.length) {
+      // Nobody acted at night: the empty log is recorded without a decryption.
+      await bot.game("verifyNightLog", [gameId, "0x", "0x"]);
+      return log(bot.label, "empty night log recorded onchain");
+    }
     if (!handles.length) {
       await sleep(3000);
       continue;

@@ -318,7 +318,9 @@ export function Clearing(props: {
             const vision = visions.get(s);
             const lit = !empty && !dead && timed && hasActed(game, s);
             const isBlocked = blocked !== null && blocked !== undefined && blocked === s && !dead;
-            const pickable = selectable && !empty && !dead && !isBlocked;
+            // The contract ignores a Shade's mark on a Shade (itself included), so those seats are not offered.
+            const shadeSeat = secrets.role === 1 && game.phase === Phase.Night && (isMe || (secrets.mask & (1 << s)) !== 0);
+            const pickable = selectable && !empty && !dead && !isBlocked && !shadeSeat;
             const bubble = bubbles.get(s);
             const name = empty ? "empty" : isMe ? (nameOf(players[s]) ?? "You") : (nameOf(players[s]) ?? shortAddr(players[s]));
             const cls = ["ll-seat", isMe && "me", dead && "dead", empty && "empty", pickable && "pickable", lit && "sealed", selected === s && "target"].filter(Boolean).join(" ");

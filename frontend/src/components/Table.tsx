@@ -651,6 +651,16 @@ function ActionPanel(props: {
             </button>
           </div>
         )}
+        {!isHost && game.deadline > 0 && now >= game.deadline && (
+          <div className="host-tools">
+            <p className="fine">
+              The host has not started this table for six hours, so anyone may close it{paid ? " and every paid seat is refunded" : ""}.
+            </p>
+            <button className="btn btn-ghost wide" disabled={tx.busy} onClick={() => run("cancelGame", [game.id])}>
+              {paid ? "Close the table and refund everyone" : "Close this table"}
+            </button>
+          </div>
+        )}
         {BOT_SERVICE && !paid && game.playerCount < game.maxPlayers && <FillWithBots game={game} bots={bots} />}
         <details className="bots-hint">
           <summary>How do bots play?</summary>
