@@ -206,7 +206,7 @@ input, select { font-family: var(--serif); }
 /* ---------------------------------------------------------------- table: stage */
 .table-screen.ll-table-page { padding: 0; max-width: none; margin: 0; }
 .ll-scene { position: relative; height: 100vh; min-height: 760px; overflow: hidden; background: var(--night); }
-.ll-world { position: absolute; inset: -30px; transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.ll-world { position: absolute; inset: -30px; transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1), filter 1.8s ease; }
 .ll-sky { position: absolute; inset: 0; transition: opacity 2.5s; background: radial-gradient(ellipse 80% 60% at 50% 0%, #142033, #070a10 70%); }
 .ll-sky.dawn { opacity: 0; background: radial-gradient(ellipse 90% 70% at 50% 100%, #9a552f, #3a2b39 45%, #0d1119 85%); }
 .ll-sky.day { opacity: 0; background: linear-gradient(180deg, #24344f, #3d4f6b 50%, #5a5f6e); }
@@ -506,3 +506,26 @@ button.gas-pill { cursor: pointer; }
 .ll-col .chat { grid-template-columns: minmax(0, 1fr) auto; }
 .ll-col .chat input { min-width: 0; width: 100%; }
 .clock-note { margin: 0; padding: 12px 14px; border: 1px solid rgba(255, 181, 71, 0.4); background: rgba(5, 7, 11, 0.7); font-size: 14px; line-height: 1.45; color: var(--bone); }
+
+/* ---------------------------------------------------------------- blood moon (dawn after a Shade kill) */
+.ll-scene.ghost:not(.xray) .ll-world { filter: grayscale(0.92) brightness(0.72) contrast(1.05); }
+/* the verdict's transaction already starts the day: hold the night sky until the red drains */
+.ll-scene.ll-bloodmoon .ll-sky.dawn, .ll-scene.ll-bloodmoon .ll-sky.day { opacity: 0; }
+.ll-scene.ll-bloodmoon:not(.xray) .ll-world { filter: sepia(0.9) saturate(3.4) hue-rotate(-38deg) brightness(0.62) contrast(1.12); }
+.ll-ghost { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 26; font-family: var(--mono); font-size: 11px; letter-spacing: 0.26em; text-transform: uppercase; color: rgba(201, 214, 227, 0.75); border: 1px solid var(--faint); padding: 10px 16px; background: rgba(5, 7, 11, 0.6); pointer-events: none; animation: ll-rise 1.2s ease-out both; }
+.ll-seat.ll-bloodied .fig { filter: drop-shadow(0 0 14px rgba(255, 40, 30, 0.95)) drop-shadow(0 0 30px rgba(200, 0, 0, 0.6)); }
+.ll-seat.ll-crumbled:not(.dead) .fig { opacity: 0; transition: opacity 0.45s; }
+.bm { position: fixed; inset: 0; z-index: 1000; cursor: pointer; overflow: hidden; }
+.bm-moon { position: absolute; border-radius: 50%; opacity: 0; pointer-events: none; background: radial-gradient(circle at 42% 40%, #ff6a48 0%, #c8241c 38%, #8a0f12 64%, #4a0508 100%); box-shadow: 0 0 40px 12px rgba(210, 30, 24, 0.6), 0 0 140px 50px rgba(150, 0, 0, 0.35); }
+.bm-fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.bm-vignette { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(ellipse at center, rgba(90, 0, 0, 0) 38%, rgba(110, 0, 6, 0.9) 100%); }
+.bm-card { position: absolute; left: 50%; top: 47%; transform: translate(-50%, -50%); width: min(1100px, 86vw); text-align: center; opacity: 0; perspective: 600px; }
+.bm-card::before { content: ""; position: absolute; left: 50%; top: 50%; width: 130%; height: 230%; transform: translate(-50%, -50%); background: radial-gradient(ellipse at center, rgba(3, 4, 8, 0.78) 0%, rgba(3, 4, 8, 0.5) 38%, rgba(3, 4, 8, 0) 68%); z-index: -1; }
+.bm-emb { display: inline-grid; place-items: center; margin-bottom: 14px; filter: drop-shadow(0 0 18px rgba(255, 120, 100, 0.45)); }
+.bm-eyebrow { margin: 0; font-family: var(--mono); font-size: 12px; letter-spacing: 0.32em; text-transform: uppercase; color: #ff8f78; }
+.bm-title { margin: 14px 0; font-family: var(--display); font-style: italic; font-weight: 400; font-size: clamp(44px, 6vw, 86px); line-height: 1.04; color: #f7dcd6; text-shadow: 0 0 26px rgba(210, 20, 20, 0.95), 0 0 70px rgba(160, 0, 0, 0.6), 0 2px 30px rgba(0, 0, 0, 0.9); }
+.bm-title .w { display: inline-block; white-space: pre; }
+.bm-title .c { display: inline-block; }
+.bm-sub { margin: 0; font-family: var(--serif); font-size: 24px; font-weight: 300; color: rgba(240, 226, 222, 0.9); }
+.bm .ll-proof { display: inline-flex; gap: 16px; margin-top: 22px; font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.08em; color: var(--moss); border: 1px solid rgba(111, 167, 154, 0.35); padding: 10px 16px; background: rgba(5, 7, 11, 0.6); }
+.bm .ll-proof a { color: var(--moss); }

@@ -3,11 +3,21 @@ import { EXPLORER } from "../../config";
 import { Phase, ROLES, ROLE_TONE, type ChronicleEntry } from "../../lib/game";
 import { sound } from "../../lib/sound";
 import { RoleEmblem, Villager } from "./Avatar";
+import { BloodMoon } from "./BloodMoon";
 import { lookFor } from "./looks";
 
-type Moment = { key: string; kind: "night" | "day" | "death" | "calm" | "dealt" | "end"; title: string; sub: string; role?: number; tx?: string };
+type Moment = {
+  key: string;
+  kind: "night" | "day" | "death" | "calm" | "dealt" | "end";
+  title: string;
+  sub: string;
+  role?: number;
+  tx?: string;
+  /** A Shade kill: the seat that fell at night and the night it happened. */
+  kill?: { seat: number; round: number };
+};
 
-function toMoment(e: ChronicleEntry, me: number | null): Moment | null {
+function toMoment(e: ChronicleEntry, me: number | null, nameAt?: (seat: number) => string | undefined): Moment | null {
   const a = e.args;
   const seatName = (s: number) => (s === me ? "You" : `Seat ${s + 1}`);
   switch (e.kind) {
@@ -25,8 +35,12 @@ function toMoment(e: ChronicleEntry, me: number | null): Moment | null {
       if (!a.atNight && role === 4) {
         return { key: e.key, kind: "end", role, title: `The village banished ${seatName(s).toLowerCase()}…`, sub: "…and the Jester laughs last. They wanted this. The Jester wins; the game goes on." };
       }
+      const roleName = ROLES[role]?.name ?? "?";
+      const nick = nameAt?.(s);
       return a.atNight
-        ? { key: e.key, kind: "death", role, title: `${seatName(s)} ${s === me ? "were" : "was"} taken in the night`, sub: `They were the ${ROLES[role]?.name ?? "?"}.` }
+        ? s === me
+          ? { key: e.key, kind: "death", role, kill: { seat: s, round: Number(a.round) }, title: "You were taken in the night", sub: `You were the ${roleName}. Your lantern is out; from now on you watch the living.` }
+          : { key: e.key, kind: "death", role, kill: { seat: s, round: Number(a.round) }, title: `${nick ?? seatName(s)} was taken in the night`, sub: `${nick ? `Seat ${s + 1}. ` : ""}They were the ${roleName}.` }
         : { key: e.key, kind: "death", role, title: `The village banished ${seatName(s).toLowerCase()}`, sub: `They were the ${ROLES[role]?.name ?? "?"}.` };
     }
     case "NobodyDied":
@@ -43,9 +57,25 @@ function toMoment(e: ChronicleEntry, me: number | null): Moment | null {
 }
 
 /** Full-screen story beats for things that just happened (never replays history on load). */
-export function Moments({ entries, me, loaded }: { entries: ChronicleEntry[]; me: number | null; loaded: boolean }) {
+const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+export function Moments({
+  entries,
+  me,
+  loaded,
+  nameAt,
+}: {
+  entries: ChronicleEntry[];
+  me: number | null;
+  loaded: boolean;
+  nameAt?: (seat: number) => string | undefined;
+}) {
   const seen = useRef<Set<string> | null>(null);
   const [queue, setQueue] = useState<Moment[]>([]);
+  const nameRef = useRef(nameAt);
+  useEffect(() => {
+    nameRef.current = nameAt;
+  });
 
   useEffect(() => {
     if (!loaded) return;
@@ -58,7 +88,7 @@ export function Moments({ entries, me, loaded }: { entries: ChronicleEntry[]; me
     for (const e of entries) {
       if (seen.current.has(e.key)) continue;
       seen.current.add(e.key);
-      const m = toMoment(e, me);
+      const m = toMoment(e, me, nameRef.current);
       if (m) fresh.push(["PlayerDied", "NobodyDied", "GameEnded"].includes(e.kind) ? { ...m, tx: e.tx } : m);
     }
     // Syncing with an external stream (new chain events), which is what effects are for.
@@ -67,15 +97,31 @@ export function Moments({ entries, me, loaded }: { entries: ChronicleEntry[]; me
   }, [entries, me, loaded]);
 
   const current = queue[0];
+  // A Shade kill gets the blood moon on every screen (it plays its own sound and ends itself).
+  const bloodMoon = current?.kill !== undefined && current.role !== undefined && !reducedMotion();
   useEffect(() => {
-    if (!current) return;
+    if (!current || bloodMoon) return;
     const cue = { night: "night", day: "day", death: "death", calm: "day", dealt: "reveal", end: current.role === 4 ? "jester" : "reveal" } as const;
     sound.play(cue[current.kind]);
     const t = setTimeout(() => setQueue((q) => q.slice(1)), current.kind === "death" || current.kind === "end" ? 4200 : 2800);
     return () => clearTimeout(t);
-  }, [current]);
+  }, [current, bloodMoon]);
 
   if (!current) return null;
+  if (bloodMoon && current.kill && current.role !== undefined) {
+    return (
+      <BloodMoon
+        key={current.key}
+        seat={current.kill.seat}
+        role={current.role}
+        eyebrow={`Dawn · after night ${current.kill.round}`}
+        title={current.title}
+        sub={current.sub}
+        tx={current.tx}
+        onDone={() => setQueue((q) => q.slice(1))}
+      />
+    );
+  }
   return (
     <div className={`moment moment-${current.kind}`} onClick={() => setQueue((q) => q.slice(1))} role="status">
       <div className="moment-inner" key={current.key}>

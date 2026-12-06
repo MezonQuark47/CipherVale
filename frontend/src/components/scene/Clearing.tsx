@@ -18,7 +18,7 @@ function seatSpot(i: number, n: number, me: number | null) {
 }
 
 const GROUND = `<defs><radialGradient id="ll-clear" cx="50%" cy="50%"><stop offset="0" stop-color="#ff9a3d" stop-opacity=".22"/><stop offset=".5" stop-color="#ff9a3d" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient><radialGradient id="ll-moonG"><stop offset="0" stop-color="#fff6e2"/><stop offset=".7" stop-color="#dfe7f0"/><stop offset="1" stop-color="#dfe7f0" stop-opacity="0"/></radialGradient></defs>
-<circle cx="1110" cy="190" r="60" fill="url(#ll-moonG)" opacity=".14"/><circle cx="1110" cy="190" r="24" fill="#e9eef4" opacity=".75"/>
+<circle cx="1110" cy="190" r="60" fill="url(#ll-moonG)" opacity=".14"/><circle class="ll-moon" cx="1110" cy="190" r="24" fill="#e9eef4" opacity=".75"/>
 <path d="M0 420 Q240 360 520 400 T1100 380 T1600 410 L1600 900 L0 900Z" fill="#0b1119"/>
 ${([[70, 430, 1.3], [200, 400, 0.9], [330, 420, 1.1], [1290, 410, 1], [1420, 400, 1.2], [1540, 440, 1.4], [980, 395, 0.7], [610, 405, 0.7]] as const).map(([x, y, s]) => `<path transform="translate(${x} ${y}) scale(${s})" d="M0 -110 L26 -55 L13 -55 L33 -18 L-33 -18 L-13 -55 L-26 -55 Z" fill="#070b11"/>`).join("")}
 <path d="M0 470 Q300 420 600 450 T1200 430 T1600 460 L1600 900 L0 900Z" fill="#0a0f16"/>

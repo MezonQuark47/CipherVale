@@ -119,12 +119,14 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
   const me = mySeat;
   const amAlive = me !== null && isAlive(game, me);
   const [title, sub] = phaseCopy(game);
+  // A fallen player watches the rest of the game as a ghost: the clearing loses its colour.
+  const ghost = me !== null && game.phase >= Phase.Night && game.phase <= Phase.FinalReveal && !isAlive(game, me);
   const sky =
     game.phase === Phase.Day || game.phase === Phase.DayReveal ? "day" : game.phase === Phase.FinalReveal || game.phase === Phase.Ended ? "dawn" : "night";
 
   return (
     <main className="table-screen ll-table-page">
-      <section className={`ll-scene ${xray ? "xray" : ""} ${hood ? "hood-on" : ""}`} data-sky={sky} ref={stage}>
+      <section className={`ll-scene ${xray ? "xray" : ""} ${hood ? "hood-on" : ""} ${ghost ? "ghost" : ""}`} data-sky={sky} ref={stage}>
         <Clearing
           stage={stage}
           game={game}
@@ -146,6 +148,7 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
         />
         <Hud game={game} now={now} title={title} sub={sub} xray={xray} hood={hood} onXray={() => setXray((v) => !v)} onHood={() => setHood((v) => !v)} />
         <div className="ll-xbanner">You are seeing what Sepolia sees · ciphertext handles only</div>
+        {ghost && <div className="ll-ghost">You are a ghost now · watch the living</div>}
         <div className="ll-col left">
           <a className="ll-back" href="#/tables">
             ← All tables
@@ -192,7 +195,7 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
         <Hood open={hood} game={game} me={me} role={secrets.state.role} entries={chronicle.data ?? []} pending={pending} />
         <TableIntro stage={stage} id={id} title={title} souls={game.phase === Phase.Lobby ? game.maxPlayers : game.playerCount} />
       </section>
-      <Moments entries={chronicle.data ?? []} me={me} loaded={chronicle.isFetched} />
+      <Moments entries={chronicle.data ?? []} me={me} loaded={chronicle.isFetched} nameAt={(s) => nameOf(players[s])} />
       {me !== null && <RoleReveal storageKey={`cv:reveal:${GAME}:${id}:${address}`} role={secrets.state.role} />}
       {secrets.justSeen && (
         <VisionReveal

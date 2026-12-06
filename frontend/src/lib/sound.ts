@@ -149,6 +149,72 @@ class SoundEngine {
     }
   }
 
+  /** A low two-oscillator drone through a low-pass filter, swelling in and out. */
+  private drone(at: number, dur: number, freq: number, vol: number) {
+    const { ctx, out } = this.ensure();
+    const t = ctx.currentTime + at;
+    const low = ctx.createBiquadFilter();
+    low.type = "lowpass";
+    low.frequency.value = 420;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.4);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    for (const [type, f] of [
+      ["sawtooth", freq],
+      ["sawtooth", freq * 1.006],
+      ["sine", freq / 2],
+    ] as const) {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.value = f;
+      o.connect(low);
+      o.start(t);
+      o.stop(t + dur + 0.1);
+    }
+    low.connect(g).connect(out);
+  }
+
+  /** Filtered noise sweeping from f0 to f1. */
+  private burst(at: number, dur: number, f0: number, f1: number, vol: number, type: BiquadFilterType) {
+    const { ctx, out } = this.ensure();
+    const t = ctx.currentTime + at;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise(dur + 0.1);
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.setValueAtTime(f0, t);
+    f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.3, dur / 3));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f).connect(g).connect(out);
+    src.start(t);
+    src.stop(t + dur + 0.1);
+  }
+
+  /** The blood moon at dawn after a kill: drone, two heartbeats, the blood, the crumble, a minor bell. */
+  bloodMoon() {
+    if (!this.enabled) return;
+    try {
+      this.drone(0, 5.5, 41, 0.2);
+      for (const [at, k] of [
+        [1.5, 1],
+        [2.3, 1.35],
+      ]) {
+        this.tone(74, at, 0.45, "sine", 0.5 * k, 30);
+        this.tone(62, at + 0.23, 0.45, "sine", 0.32 * k, 30);
+      }
+      this.burst(2.6, 2.2, 300, 90, 0.5, "lowpass");
+      this.burst(3.25, 0.6, 900, 200, 0.5, "bandpass");
+      [220, 261.6, 329.6].forEach((f) => this.tone(f, 6.3, 4, "sine", 0.07));
+      this.tone(440, 6.75, 3.2, "sine", 0.04);
+    } catch {
+      /* audio unavailable */
+    }
+  }
+
   play(cue: Cue) {
     if (!this.enabled) return;
     switch (cue) {
