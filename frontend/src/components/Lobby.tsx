@@ -3,8 +3,10 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { parseEventLogs, parseUnits } from "viem";
 import { useAccount, usePublicClient } from "wagmi";
 import { GAME_ABI, TOKEN } from "../config";
-import { Phase, formatVale, shortAddr, useGameTx, useGames, type LobbyRow } from "../lib/game";
+import { BOT_SERVICE } from "../lib/bots";
+import { Phase, STEP_LABEL, formatVale, shortAddr, useGameTx, useGames, type LobbyRow } from "../lib/game";
 import { PHASE_LABEL, filterTables, type TableFilter } from "../lib/lobby";
+import { QUICK, useQuickPlay } from "../lib/quickplay";
 
 // ---------------------------------------------------------------------------------------------
 // Tables (live from Sepolia)
@@ -46,6 +48,33 @@ function TableRow({ g, mine, open }: { g: LobbyRow; mine: boolean; open: (id: bi
       <span>{g.entryFee > 0n ? `${formatVale(g.entryFee)} VALE` : "free"}</span>
       <span className="go">{mine ? "Your seat →" : openSeat ? "Take a seat →" : "Watch →"}</span>
     </button>
+  );
+}
+
+/** One click to a game: opens a free five-seat table that four browser bots will fill. */
+export function PlayNow({ open, className = "ll-fire", note = true }: { open: (id: bigint) => void; className?: string; note?: boolean }) {
+  const q = useQuickPlay(open);
+  const label = !q.isConnected
+    ? "Play now · connect a wallet"
+    : q.gasStep
+      ? "Getting you some test ETH…"
+      : q.tx.busy
+        ? STEP_LABEL[q.tx.step] || "Lighting a table…"
+        : `Play now · ${QUICK.bots} bots join you`;
+  return (
+    <div className="ll-playnow">
+      <button className={className} disabled={q.busy || !BOT_SERVICE} onClick={() => void q.start()}>
+        {label}
+      </button>
+      {q.tx.error && <p className="error">{q.tx.error}</p>}
+      {note && !q.tx.error && (
+        <p className="fine">
+          {BOT_SERVICE
+            ? "A free table for five. Bots sit down in about a minute; you sign twice: open, then begin."
+            : "Bots need the bot service, which is not configured on this site."}
+        </p>
+      )}
+    </div>
   );
 }
 

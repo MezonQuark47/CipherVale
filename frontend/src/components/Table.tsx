@@ -27,7 +27,9 @@ import {
   type ChronicleEntry,
   type GameView,
 } from "../lib/game";
+import { alertsSupported, useAlertsEnabled, useTabAlerts } from "../lib/alerts";
 import { BOT_SERVICE } from "../lib/bots";
+import { QUICK, useQuickStage } from "../lib/quickplay";
 import { useBrowserBots } from "../lib/useBrowserBots";
 import { publishName, savedName, useNames } from "../lib/names";
 import { sound, useAmbience } from "../lib/sound";
@@ -58,6 +60,32 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
   const nameOf = useNames(players);
   const bots = useBrowserBots(id, game);
   useAmbience(game?.phase === Phase.Night || game?.phase === Phase.NightReveal);
+  const isHost = Boolean(address && game && address.toLowerCase() === game.host.toLowerCase());
+  useTabAlerts({
+    game,
+    me: mySeat,
+    acted: game !== undefined && mySeat !== null && hasActed(game, mySeat),
+    isHost,
+    refetch: () => {
+      void refetch();
+      void chronicle.refetch();
+    },
+  });
+
+  // Play now: this table was opened by one click; seat the bots, then hand over to the Begin step.
+  const quick = useQuickStage(id);
+  const calledBots = useRef(false);
+  useEffect(() => {
+    // Wait for the wallet to reconnect after a reload before deciding who the host is.
+    if (!quick.stage || quick.stage === "done" || !game || game.phase === Phase.None || !address) return;
+    if (game.phase !== Phase.Lobby || !isHost) return quick.set("done");
+    if (quick.stage !== "fill") return;
+    if (bots.step === "playing" || game.playerCount >= QUICK.seats) return quick.set("begin");
+    // Bots stored by an earlier visit are seated by useBrowserBots itself.
+    if (calledBots.current || bots.count > 0 || bots.busy || bots.step === "error") return;
+    calledBots.current = true;
+    void bots.fill(Math.max(1, QUICK.seats - game.playerCount));
+  }, [quick, game, isHost, bots, address]);
 
   const stage = useRef<HTMLElement>(null);
   const [xray, setXray] = useState(false);
@@ -139,8 +167,10 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
             revealed={revealed}
             talk={talk}
             bots={bots}
+            quick={quick}
           />
           <BotStatusLine bots={bots} />
+          {me !== null && game.phase !== Phase.Ended && game.phase !== Phase.Cancelled && <AlertToggle />}
         </div>
         <Hood open={hood} game={game} me={me} role={secrets.state.role} entries={chronicle.data ?? []} pending={pending} />
         <TableIntro stage={stage} id={id} title={title} souls={game.phase === Phase.Lobby ? game.maxPlayers : game.playerCount} />
@@ -388,8 +418,9 @@ function ActionPanel(props: {
   revealed: number[];
   talk: ReturnType<typeof useTableTalk>;
   bots: ReturnType<typeof useBrowserBots>;
+  quick: ReturnType<typeof useQuickStage>;
 }) {
-  const { game, me, amAlive, role, selected, setSelected, pending, now, refetch, onSealedVision, revealed, talk, bots } = props;
+  const { game, me, amAlive, role, selected, setSelected, pending, now, refetch, onSealedVision, revealed, talk, bots, quick } = props;
   const { address } = useAccount();
   const tx = useGameTx();
   const { encryptSeat, encryptFee, publicDecrypt } = useFhe();
@@ -405,6 +436,22 @@ function ActionPanel(props: {
     refetch();
     return r;
   };
+
+  // Play now: once the bots are seated, ask the host to begin (once; after that the button stays).
+  const askedBegin = useRef(false);
+  const refetchRef = useRef(refetch);
+  useEffect(() => {
+    refetchRef.current = refetch;
+  });
+  const readyToBegin = quick.stage === "begin" && isHost && game.phase === Phase.Lobby && game.playerCount >= QUICK.seats && !tx.busy;
+  const { send } = tx;
+  useEffect(() => {
+    if (!readyToBegin || askedBegin.current) return;
+    askedBegin.current = true;
+    quick.set("done");
+    sound.chime();
+    void send("startGame", [game.id]).then(() => refetchRef.current());
+  }, [readyToBegin, quick, send, game.id]);
 
   const sealAndSend = async (fn: "submitNightAction" | "submitDayVote", target: number) => {
     const hash = await run(fn, [], async () => {
@@ -481,6 +528,8 @@ function ActionPanel(props: {
               {!address ? "Connect a wallet to sit down" : paid ? "Pay & sit down" : "Sit down"}
             </button>
           </>
+        ) : quick.stage && isHost ? (
+          <QuickSteps game={game} bots={bots} begun={tx.busy && tx.step !== "error"} />
         ) : (
           <>
             <h3>You are seat {me + 1}</h3>
@@ -607,7 +656,7 @@ function ActionPanel(props: {
           </>
         )}
         <Rematch game={game} me={me} talk={talk} />
-        <a className="btn btn-ghost wide" href="#/">
+        <a className="btn btn-ghost wide" href="#/tables">
           Back to tables
         </a>
         {status}
@@ -703,6 +752,44 @@ function PaidCheck({ game, me }: { game: GameView; me: number }) {
       )}
       {state === "checking" && <span className="dim">Decrypting your receipt…</span>}
     </p>
+  );
+}
+
+/** Play now: where the one-click table is, from lighting it to dealing the roles. */
+function QuickSteps({ game, bots, begun }: { game: GameView; bots: ReturnType<typeof useBrowserBots>; begun: boolean }) {
+  const seated = game.playerCount >= QUICK.seats;
+  const steps: [string, boolean, boolean][] = [
+    [`Table ${game.id.toString()} is lit — you hold seat 1`, true, false],
+    [`${QUICK.bots} bots take their seats`, seated, !seated && (bots.busy || bots.step === "playing")],
+    ["Sign Begin in your wallet — the contract deals every role in the dark", false, seated],
+  ];
+  return (
+    <>
+      <h3>Your table is almost ready</h3>
+      <ol className="quick-steps">
+        {steps.map(([label, done, now]) => (
+          <li key={label} className={done ? "done" : now ? "now" : ""}>
+            {label}
+          </li>
+        ))}
+      </ol>
+      {seated && !begun && <p className="fine">If the wallet prompt was closed, press Begin below.</p>}
+    </>
+  );
+}
+
+/** Opt-in system notifications for when this player is needed (the tab title blinks either way). */
+function AlertToggle() {
+  const { on, toggle, denied } = useAlertsEnabled();
+  if (!alertsSupported) return null;
+  return (
+    <div className="alert-toggle">
+      <button className={`ll-toggle ${on ? "on" : ""}`} aria-pressed={on} onClick={() => void toggle()} disabled={denied && !on}>
+        <i />
+        <span>{on ? "You will be alerted when it is your move, even from another tab" : "Alert me when it is my move, even in another tab"}</span>
+      </button>
+      {denied && <p className="fine">Notifications are blocked for this site; the tab title still blinks when you are needed.</p>}
+    </div>
   );
 }
 

@@ -22,8 +22,9 @@ const STEPS = [
     title: "Take a seat",
     body: (
       <>
-        Open a table or join one. 5 to 8 players. Short on people? Press <b>Fill with bots</b>: bots are ordinary players
-        that only know their own role. The host deals the roles when the table is ready.
+        Open a table or join one. 5 to 8 players. Playing alone? Press <b>Play now</b> and four bots join you; at any free
+        table, <b>Fill with bots</b> does the same. Bots are ordinary players that only know their own role. The host
+        deals the roles when the table is ready.
       </>
     ),
   },

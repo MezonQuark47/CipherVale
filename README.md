@@ -27,13 +27,15 @@ Built on the Zama Protocol (FHEVM) · deployed on Sepolia.
 - **Private notices** (Zama's encrypted error-code pattern): a Warden repeating a shield, or a player whose entry fee was refunded, is told privately instead of a revert that would leak their role.
 - **ERC-7984 stakes.** Optional confidential VALE entry fee; winners split an encrypted pot.
 - **Optional Jester** (host's choice): wins if the village banishes them by day.
-- **Playable alone.** "Fill with bots" seats bot players that run inside your own tab: throwaway wallets that only decrypt their own role, sealing their moves with your browser's Zama SDK.
+- **Playable alone, in one click.** "Play now" opens a five-seat table and seats four bot players that run inside your own tab: throwaway wallets that only decrypt their own role, sealing their moves with your browser's Zama SDK. You sign twice: open, then begin. "Fill with bots" does the same for any free table.
+- **Arrive with an empty wallet.** A small drip sends a new player enough Sepolia ETH for a few games (only when their balance is low, once a day).
+- **Play from another tab.** The tab title blinks, and an optional system notification and chime fire, when it is your move or 20 seconds before the deadline. Bots and the table keep their pace in a background tab (worker timers).
 - **Illustrated village**, original lantern-bearer avatars, story moments, ambient sound, nicknames and rematches.
 
 ## How to play
 
 1. Connect a wallet on Sepolia and open a table (5–8 seats, optional VALE fee, optional Jester), or join one.
-   Short on players? Press **Fill with bots**.
+   Playing alone? Press **Play now**: four bots join you. Short on players at any free table? Press **Fill with bots**.
 2. The host begins. Roles are dealt: **Shades** (1 or 2), one **Oracle**, one **Warden**, optionally a
    **Jester**, the rest **Villagers**. Click the wax seal to decrypt your own role. Shades also see their kin.
 3. **Night** — every living player seals one target:
@@ -67,7 +69,8 @@ fairness and verifiability: [docs/FAIRNESS.md](docs/FAIRNESS.md) · game design:
 flowchart LR
   P[Player browser<br/>React + wagmi + @zama-fhe/react-sdk] -- encrypted inputs / txs --> C[(Ciphervale.sol<br/>Sepolia)]
   B[Browser bots in the player's tab<br/>throwaway wallets] -- same as any player --> C
-  F[Gas faucet<br/>bots/ serve /fund] -. tiny Sepolia ETH .-> B
+  F[Gas faucet<br/>bots/ serve /fund, /drip] -. tiny Sepolia ETH .-> B
+  F -. test ETH for new players .-> P
   C -- FHE ops --> X[Zama coprocessor]
   P -- user / public decryption --> R[Zama relayer + KMS]
   R -- KMS-signed cleartexts --> P
@@ -79,7 +82,7 @@ flowchart LR
 ```
 contracts/   Hardhat + FHEVM. Ciphervale.sol (game), ValeToken.sol (ERC-7984 test token with faucet)
 frontend/    React + Vite + wagmi + @zama-fhe/react-sdk. Static site.
-bots/        Node bot players (CLI) and a small service: a gas faucet for browser bots (/fund).
+bots/        Node bot players (CLI) and a small service: a gas faucet for browser bots (/fund) and new players (/drip).
 docs/        Design, confidentiality and fairness notes.
 ```
 
@@ -136,7 +139,7 @@ npx hardhat run scripts/export-abi.ts --network sepolia   # ABIs + addresses for
 # web app
 cd ../frontend
 npm install
-npm run dev                   # http://localhost:5173  (set VITE_BOT_SERVICE_URL to enable "Fill with bots")
+npm run dev                   # http://localhost:5173  (set VITE_BOT_SERVICE_URL to enable "Play now" and "Fill with bots")
 
 # bots
 cd ../bots
@@ -144,7 +147,7 @@ npm install
 npm run fund -- --each 0.02   # top up bot wallets from the deployer
 npm run bots -- join <tableId> --count 4
 npm run bots -- host --count 6 --jester
-npm run serve                 # HTTP service used by "Fill with bots" (PORT, ALLOWED_ORIGINS)
+npm run serve                 # gas for browser bots and new players (PORT, ALLOWED_ORIGINS, PLAYER_DRIP_ETH)
 ```
 
 ## Deployment
@@ -154,6 +157,7 @@ npm run serve                 # HTTP service used by "Fill with bots" (PORT, ALL
   Zama SDK uses for multithreaded encryption.
 - **Bot faucet (Render, free plan):** `render.yaml` is a ready Blueprint (root `bots`,
   `npm run serve`). Set `MNEMONIC` (test-only funder wallet) and `ALLOWED_ORIGINS` (the web app URL).
+  Optional: `PLAYER_DRIP_ETH` (default 0.005) and `PLAYER_DRIPS_PER_HOUR` (default 20) for the player drip.
   Bots themselves run in the player's browser: FHE input proofs need a real CPU, which a free 0.1-CPU
   instance cannot provide, while a desktop browser seals a move in a few seconds.
 

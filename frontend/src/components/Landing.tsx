@@ -3,7 +3,7 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
 import { IS_DEPLOYED } from "../config";
-import { CreateTable, TableList } from "./Lobby";
+import { CreateTable, PlayNow, TableList } from "./Lobby";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -331,6 +331,7 @@ export function Landing({ open }: { open: (id: bigint) => void }) {
       const chapters = el(".ll-chapters");
       const fill = el(".ll-chapters .line i");
       const marks = [...chapters.querySelectorAll("button")];
+      const skip = el(".ll-skip");
       const ranges = [el(".ll-hero"), el(".ll-story"), el(".ll-cast").parentElement!, tables].map((t) => ScrollTrigger.create({ trigger: t, start: "top 55%", end: "bottom 55%" }));
       ScrollTrigger.create({
         start: 0,
@@ -338,6 +339,7 @@ export function Landing({ open }: { open: (id: bigint) => void }) {
         onUpdate: (st) => {
           const y = st.scroll();
           chapters.classList.toggle("show", y > innerHeight * 0.5);
+          skip.classList.toggle("show", y > innerHeight * 0.5 && y < ranges[3].start - innerHeight * 0.25);
           fill.style.height = `${st.progress * 100}%`;
           let k = 0;
           ranges.forEach((r, j) => {
@@ -367,6 +369,10 @@ export function Landing({ open }: { open: (id: bigint) => void }) {
           </button>
         ))}
       </nav>
+      {/* Straight to the tables, without playing through the pinned story. */}
+      <button className="ll-skip" onClick={() => lenisRef.current?.scrollTo("#ll-tables", { immediate: true, force: true })}>
+        Skip the story <span>→</span>
+      </button>
 
       <section className="ll-hero">
         <div className="ll-layer">
@@ -403,13 +409,14 @@ export function Landing({ open }: { open: (id: bigint) => void }) {
             the dark. Only <em>your own lantern</em> can read your own secret.
           </p>
           <div className="ctas">
-            <a className="ll-fire" href="#/tables">
-              Take a seat
+            {IS_DEPLOYED && <PlayNow open={open} note={false} />}
+            <a className="ll-ghost" href="#/tables">
+              Choose a table
             </a>
-            <button className="ll-ghost" onClick={() => go("#ll-rite")}>
-              Watch a night unfold
-            </button>
           </div>
+          <button className="ll-watch" onClick={() => go("#ll-rite")}>
+            or scroll — watch one night unfold ↓
+          </button>
         </div>
         <div className="ll-hint">
           Everything here is ciphertext
@@ -497,9 +504,12 @@ export function Landing({ open }: { open: (id: bigint) => void }) {
                 is waiting.
               </h2>
               <p>Open a table or join one below. Short on friends? Fill the empty seats with bots that only see their own card.</p>
-              <button className="ll-fire" onClick={() => go("#ll-tables")}>
-                Find a table ↓
-              </button>
+              <div className="ctas">
+                {IS_DEPLOYED && <PlayNow open={open} note={false} />}
+                <button className="ll-ghost" onClick={() => go("#ll-tables")}>
+                  Find a table ↓
+                </button>
+              </div>
             </div>
           </div>
         </div>

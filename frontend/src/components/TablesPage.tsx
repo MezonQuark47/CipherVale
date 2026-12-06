@@ -3,7 +3,7 @@ import { useAccount } from "wagmi";
 import { IS_DEPLOYED } from "../config";
 import { useGames } from "../lib/game";
 import { filterTables, type TableFilter } from "../lib/lobby";
-import { CreateTable, TableList } from "./Lobby";
+import { CreateTable, PlayNow, TableList } from "./Lobby";
 
 const TABS: [TableFilter, string][] = [
   ["open", "Open seats"],
@@ -33,7 +33,7 @@ export function TablesPage({ open }: { open: (id: bigint) => void }) {
             <b>1</b> Connect a wallet on Sepolia
           </li>
           <li>
-            <b>2</b> Take a seat — or open a table and <em>fill it with bots</em>
+            <b>2</b> Take a seat — or press <em>Play now</em> and bots fill the table
           </li>
           <li>
             <b>3</b> The host begins: roles are dealt in the dark
@@ -54,14 +54,15 @@ export function TablesPage({ open }: { open: (id: bigint) => void }) {
             <TableList open={open} filter={tab} />
           </div>
           <aside className="ll-lobby-side">
-            <CreateTable open={open} />
-            <div className="ll-note">
+            <div className="ll-note ll-quick">
               <h4>Playing alone?</h4>
               <p>
-                Open a table, then press <b>Fill with bots</b>. Bots are throwaway wallets that run in your tab and only ever see their own
-                role. As the host you press <b>Begin</b> once five souls are seated.
+                One click opens a table for five and seats four bots. Bots are throwaway wallets that run in your tab and only ever see
+                their own role. You begin the game once they are seated.
               </p>
+              <PlayNow open={open} className="ll-fire wide" note={false} />
             </div>
+            <CreateTable open={open} />
           </aside>
         </section>
       ) : (
