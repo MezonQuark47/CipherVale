@@ -472,3 +472,37 @@ button.gas-pill { cursor: pointer; }
 .ll-hero-copy .ll-disclaim { margin: 14px 0 0; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.08em; line-height: 1.5; color: rgba(201, 214, 227, 0.5); max-width: 520px; }
 .vale-check { display: grid; gap: 8px; margin: 2px 0 10px; }
 .vale-check .fine { margin: 0; }
+
+/* ---------------------------------------------------------------- reads, callouts, share, clock */
+.ll-tip .row b.wax { color: #ff8f78; }
+.ll-seat .badge.read.suspect { color: #ff8f78; border-color: rgba(255, 143, 120, 0.5); border-style: dashed; }
+.ll-seat .badge.read.trusted { color: var(--moss); border-color: rgba(111, 167, 154, 0.5); border-style: dashed; }
+.reads { margin: 12px 0 4px; padding-top: 12px; border-top: 1px solid var(--faint); display: grid; gap: 9px; }
+.reads-head { margin: 0; display: flex; justify-content: space-between; gap: 10px; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--amber); }
+.reads-head span { color: var(--dim); letter-spacing: 0.08em; text-transform: none; }
+.reads-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.read-chip { position: relative; min-width: 34px; height: 30px; padding: 0 9px; display: inline-flex; gap: 4px; align-items: center; justify-content: center; border: 1px solid var(--line); background: rgba(5, 7, 11, 0.6); color: var(--bone-dim); font-family: var(--mono); font-size: 12px; cursor: pointer; transition: border-color 0.2s, color 0.2s, box-shadow 0.2s; }
+.read-chip:hover { color: var(--bone); border-color: rgba(201, 214, 227, 0.35); }
+.read-chip i { font-style: normal; font-size: 11px; }
+.read-chip.suspect { color: #ff8f78; border-color: rgba(255, 143, 120, 0.55); }
+.read-chip.trusted { color: var(--moss); border-color: rgba(111, 167, 154, 0.55); }
+.read-chip.on { box-shadow: 0 0 0 1px var(--amber), 0 0 14px rgba(255, 181, 71, 0.35); color: var(--bone); }
+.reads .fine { margin: 0; }
+.reads-actions { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--faint); background: rgba(5, 7, 11, 0.45); }
+.reads-who { font-family: var(--display); font-style: italic; font-size: 17px; color: var(--bone); }
+.reads-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.reads-row > span { flex-basis: 100%; font-family: var(--mono); font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--dim); }
+.reads-row button { padding: 6px 9px; border: 1px solid var(--line); background: transparent; color: var(--bone-dim); font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; cursor: pointer; transition: border-color 0.2s, color 0.2s, background 0.2s; }
+.reads-row button:hover:not(:disabled) { color: var(--bone); border-color: rgba(201, 214, 227, 0.4); }
+.reads-row button:disabled { opacity: 0.5; cursor: default; }
+.reads-row button.on.suspect { color: #ff8f78; border-color: rgba(255, 143, 120, 0.6); background: rgba(208, 69, 47, 0.12); }
+.reads-row button.on.trusted { color: var(--moss); border-color: rgba(111, 167, 154, 0.6); background: rgba(111, 167, 154, 0.12); }
+.reads-row.aloud button { border-color: rgba(255, 181, 71, 0.35); color: var(--amber); }
+.reads-row.aloud button:hover:not(:disabled) { border-color: var(--amber); background: rgba(255, 181, 71, 0.08); color: var(--ember-hot); }
+.reads-actions .error { margin: 0; }
+.share-x { display: inline-flex; gap: 8px; align-items: center; justify-content: center; }
+.share-x span { font-size: 16px; line-height: 1; }
+/* the talk input's intrinsic width pushed the Say button out of the column */
+.ll-col .chat { grid-template-columns: minmax(0, 1fr) auto; }
+.ll-col .chat input { min-width: 0; width: 100%; }
+.clock-note { margin: 0; padding: 12px 14px; border: 1px solid rgba(255, 181, 71, 0.4); background: rgba(5, 7, 11, 0.7); font-size: 14px; line-height: 1.45; color: var(--bone); }

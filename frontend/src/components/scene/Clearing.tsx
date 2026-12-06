@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { Address } from "viem";
 import { NO_SEAT, Phase, ROLES, hasActed, isAlive, shortAddr, type ChronicleEntry, type GameView } from "../../lib/game";
+import type { ReadMarks } from "../../lib/reads";
 import type { TalkMessage } from "../../lib/talk";
 
 type Secrets = { role: number | null; mask: number; visions: Record<number, { seat: number; shade: boolean | null }> };
@@ -84,8 +85,9 @@ export function Clearing(props: {
   entries: ChronicleEntry[];
   entriesLoaded: boolean;
   handles: Record<number, string>;
+  reads?: ReadMarks;
 }) {
-  const { stage, game, players, revealed, me, secrets, selected, onSelect, selectable, now, talk, blocked, nameOf, entries, entriesLoaded, handles } = props;
+  const { stage, game, players, revealed, me, secrets, selected, onSelect, selectable, now, talk, blocked, nameOf, entries, entriesLoaded, handles, reads = {} } = props;
   const world = useRef<HTMLDivElement>(null);
   const fx = useRef<HTMLCanvasElement>(null);
   const [box, setBox] = useState({ w: 1600, h: 900 });
@@ -99,7 +101,8 @@ export function Clearing(props: {
   const kinMask = secrets.role === 1 ? secrets.mask : 0;
   const visions = new Map(Object.values(secrets.visions).filter((v) => v.shade !== null).map((v) => [v.seat, v.shade]));
   const bubbles = new Map<number, string>();
-  for (const m of talk) if (now - m.at < BUBBLE_SECONDS && !m.text.startsWith("::")) bubbles.set(m.seat, m.text);
+  // Messages are stamped with Sepolia time; one stamped far ahead (a sender's clock off) must not stick.
+  for (const m of talk) if (now - m.at < BUBBLE_SECONDS && now - m.at > -30 && !m.text.startsWith("::")) bubbles.set(m.seat, m.text);
 
   // Track the world's size: the scene is drawn "slice"-fitted, seats follow the same mapping.
   useLayoutEffect(() => {
@@ -345,6 +348,7 @@ export function Clearing(props: {
                 {kin && <span className="badge kin">kin</span>}
                 {isBlocked && <span className="badge">shielded last night</span>}
                 {vision !== undefined && role === null && <span className={`badge ${vision ? "shade" : "clear"}`}>{vision ? "Shade" : "clear"}</span>}
+                {reads[s] && !dead && !isMe && role === null && <span className={`badge read ${reads[s]}`}>{reads[s] === "suspect" ? "? suspect" : "✓ trusted"}</span>}
                 {!empty && <span className="xname">{handles[s] ?? shortAddr(players[s])}</span>}
               </button>
             );
@@ -371,6 +375,11 @@ export function Clearing(props: {
               <div className="row">
                 role <b className={tip.seat === me ? "amber" : ""}>{t.roleText}</b>
               </div>
+              {reads[tip.seat] && (
+                <div className="row">
+                  your read <b className={reads[tip.seat] === "suspect" ? "wax" : "green"}>{reads[tip.seat] === "suspect" ? "suspect" : "trusted"}</b>
+                </div>
+              )}
               {tip.seat < game.playerCount && (
                 <div className="row">
                   chain sees <b className="green">{handles[tip.seat] ?? "an address"}</b>

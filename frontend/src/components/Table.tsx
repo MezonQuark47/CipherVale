@@ -28,6 +28,8 @@ import {
   type GameView,
 } from "../lib/game";
 import { alertsSupported, useAlertsEnabled, useTabAlerts } from "../lib/alerts";
+import { useClockOffset } from "../lib/clock";
+import { calloutLine, useReads, type Callout } from "../lib/reads";
 import { BOT_SERVICE } from "../lib/bots";
 import { useQuickStage, writeQuickStage } from "../lib/quickplay";
 import { useBrowserBots } from "../lib/useBrowserBots";
@@ -59,6 +61,7 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
   const talk = useTableTalk(id);
   const nameOf = useNames(players);
   const bots = useBrowserBots(id, game);
+  const reads = useReads(id, address);
   useAmbience(game?.phase === Phase.Night || game?.phase === Phase.NightReveal);
   const isHost = Boolean(address && game && address.toLowerCase() === game.host.toLowerCase());
   useTabAlerts({
@@ -139,6 +142,7 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
           entries={chronicle.data ?? []}
           entriesLoaded={chronicle.isFetched}
           handles={handles}
+          reads={reads.marks}
         />
         <Hud game={game} now={now} title={title} sub={sub} xray={xray} hood={hood} onXray={() => setXray((v) => !v)} onHood={() => setHood((v) => !v)} />
         <div className="ll-xbanner">You are seeing what Sepolia sees · ciphertext handles only</div>
@@ -147,9 +151,10 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
             ← All tables
           </a>
           {me !== null && game.phase !== Phase.Lobby && <SealPanel game={game} me={me} secrets={secrets} players={players} nameOf={nameOf} />}
-          <TableTalk game={game} me={me} talk={talk} nameOf={nameOf} players={players} />
+          <TableTalk game={game} me={me} talk={talk} nameOf={nameOf} players={players} reads={reads} />
         </div>
         <div className="ll-col right">
+          <ClockNote />
           <ActionPanel
             game={game}
             me={me}
@@ -749,6 +754,7 @@ function ActionPanel(props: {
             </button>
           </>
         )}
+        <ShareOnX game={game} me={me} role={known ? myRole : null} won={won} />
         <Rematch game={game} me={me} talk={talk} withBots={bots.count > 0} />
         <a className="btn btn-ghost wide" href="#/tables">
           Back to tables
@@ -962,10 +968,15 @@ function FillWithBots({ game, bots }: { game: GameView; bots: ReturnType<typeof 
 
 /** Live progress of this tab's bots: each step, the current line and the time spent. */
 function BotStatusLine({ bots }: { bots: ReturnType<typeof useBrowserBots> }) {
-  const now = useNow();
+  // startedAt comes from this computer's clock, so the elapsed time is measured on it too.
+  const [ms, setMs] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
   if (!bots.count && !bots.busy) return null;
   const cur = BOT_STEPS.findIndex(([k]) => k === bots.step);
-  const secs = bots.startedAt && bots.busy ? Math.max(0, Math.round((now * 1000 - bots.startedAt) / 1000)) : null;
+  const secs = bots.startedAt && bots.busy ? Math.max(0, Math.round((ms - bots.startedAt) / 1000)) : null;
   return (
     <div className="card bot-status">
       <div className="bot-head">
@@ -1071,15 +1082,18 @@ function TableTalk({
   talk,
   nameOf,
   players,
+  reads,
 }: {
   game: GameView;
   me: number | null;
   talk: ReturnType<typeof useTableTalk>;
   nameOf: (a?: string) => string | undefined;
   players: Address[];
+  reads: ReturnType<typeof useReads>;
 }) {
   const { address } = useAccount();
   const { send, connected } = talk;
+  const inPlay = game.phase >= Phase.Night && game.phase <= Phase.DayReveal;
   const messages = talk.messages.filter((m) => !isSystemTalk(m));
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -1114,6 +1128,17 @@ function TableTalk({
           </p>
         ))}
       </div>
+      {inPlay && (
+        <ReadsBar
+          game={game}
+          me={me}
+          players={players}
+          nameOf={nameOf}
+          reads={reads}
+          speak={speak && game.phase === Phase.Day}
+          say={(t) => send(me!, address ?? "", t)}
+        />
+      )}
       {speak ? (
         <form
           className="chat"
@@ -1143,6 +1168,141 @@ function TableTalk({
         hint && <p className="fine">{hint}</p>
       )}
     </div>
+  );
+}
+
+/**
+ * Private reads on the other living players (only this browser keeps them; they show on the circle too),
+ * and, by day, quick callouts that say a read out loud: accuse, vouch or question a seat.
+ */
+function ReadsBar({
+  game,
+  me,
+  players,
+  nameOf,
+  reads,
+  speak,
+  say,
+}: {
+  game: GameView;
+  me: number | null;
+  players: Address[];
+  nameOf: (a?: string) => string | undefined;
+  reads: ReturnType<typeof useReads>;
+  speak: boolean;
+  say: (text: string) => Promise<void>;
+}) {
+  const [focus, setFocus] = useState<number | null>(null);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const seats = aliveSeats(game).filter((s) => s !== me);
+  if (!seats.length) return null;
+  const f = focus !== null && seats.includes(focus) ? focus : null;
+  const label = (s: number) => nameOf(players[s]) ?? `Seat ${s + 1}`;
+  const toggle = (s: number, read: "suspect" | "trusted") => reads.mark(s, reads.marks[s] === read ? null : read);
+  const callout = async (kind: Callout) => {
+    if (f === null) return;
+    setSending(true);
+    setError(null);
+    try {
+      await say(calloutLine(kind, f));
+      if (kind === "accuse") reads.mark(f, "suspect");
+      if (kind === "vouch") reads.mark(f, "trusted");
+    } catch {
+      setError("Could not reach the chat relays. Try again.");
+    } finally {
+      setSending(false);
+    }
+  };
+  return (
+    <div className="reads">
+      <p className="reads-head">
+        Your reads <span>only you see these</span>
+      </p>
+      <div className="reads-chips">
+        {seats.map((s) => (
+          <button
+            key={s}
+            className={`read-chip ${reads.marks[s] ?? ""} ${f === s ? "on" : ""}`}
+            title={label(s)}
+            aria-pressed={f === s}
+            onClick={() => setFocus(f === s ? null : s)}
+          >
+            {s + 1}
+            {reads.marks[s] === "suspect" ? <i>?</i> : reads.marks[s] === "trusted" ? <i>✓</i> : null}
+          </button>
+        ))}
+      </div>
+      {f === null ? (
+        <p className="fine">Pick a seat to mark it{speak ? ", or call it out to the table" : ""}.</p>
+      ) : (
+        <div className="reads-actions">
+          <span className="reads-who">
+            {label(f)}
+            {nameOf(players[f]) ? ` · seat ${f + 1}` : ""}
+          </span>
+          <div className="reads-row">
+            <button className={reads.marks[f] === "suspect" ? "on suspect" : ""} onClick={() => toggle(f, "suspect")}>
+              Suspect
+            </button>
+            <button className={reads.marks[f] === "trusted" ? "on trusted" : ""} onClick={() => toggle(f, "trusted")}>
+              Trust
+            </button>
+          </div>
+          {speak && (
+            <div className="reads-row aloud">
+              <span>Say it</span>
+              <button disabled={sending} onClick={() => void callout("accuse")}>
+                Accuse
+              </button>
+              <button disabled={sending} onClick={() => void callout("vouch")}>
+                Vouch
+              </button>
+              <button disabled={sending} onClick={() => void callout("ask")}>
+                Question
+              </button>
+            </div>
+          )}
+          {error && <p className="error">{error}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** After the game: post the result with a link to this table (the player edits the post before sending). */
+function ShareOnX({ game, me, role, won }: { game: GameView; me: number | null; role: number | null; won: boolean }) {
+  const side = game.winner === 2 ? "The Shades took the village" : "The village caught every Shade";
+  const mine =
+    me === null || role === null
+      ? ""
+      : role === 4 && game.jesterWon
+        ? " I was the Jester and talked my way into being banished: a win."
+        : ` I was the ${ROLES[role].name} and ${won ? "won" : "lost"}.`;
+  const text = `${side} at table #${game.id.toString()} of Ciphervale.${mine} Roles dealt by encrypted onchain randomness, every move sealed with FHE, every role audited onchain.`;
+  const url = `${window.location.origin}/#/table/${game.id.toString()}`;
+  return (
+    <a
+      className="btn btn-ghost wide share-x"
+      href={`https://x.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`}
+      target="_blank"
+      rel="noreferrer"
+    >
+      <span aria-hidden="true">𝕏</span> Share the result
+    </a>
+  );
+}
+
+/** This computer's clock is off: say so, since the timers (which follow Sepolia) differ from it. */
+function ClockNote() {
+  const off = useClockOffset();
+  if (Math.abs(off) < 20) return null;
+  const a = Math.abs(off);
+  const span = a >= 60 ? `${Math.floor(a / 60)} min${a % 60 ? ` ${a % 60} s` : ""}` : `${a} s`;
+  return (
+    <p className="clock-note">
+      Your computer's clock is {span} {off > 0 ? "behind" : "ahead"}. Timers here follow Sepolia's clock, so they stay right.
+    </p>
   );
 }
 
