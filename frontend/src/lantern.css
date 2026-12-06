@@ -470,3 +470,5 @@ button.gas-pill { cursor: pointer; }
 .vision-now b { color: var(--bone); font-weight: 500; }
 /* the required disclaimer, also on the first screen (the footer is far below the story) */
 .ll-hero-copy .ll-disclaim { margin: 14px 0 0; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.08em; line-height: 1.5; color: rgba(201, 214, 227, 0.5); max-width: 520px; }
+.vale-check { display: grid; gap: 8px; margin: 2px 0 10px; }
+.vale-check .fine { margin: 0; }

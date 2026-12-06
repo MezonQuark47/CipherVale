@@ -318,15 +318,25 @@ export function humanError(e: unknown): string {
       NotWinner: "Only the winning side can claim.",
       AlreadyClaimed: "Already claimed.",
       InvalidKMSSignatures: "The verdict signature did not verify.",
+      InvalidConfig: "Those table settings are not allowed.",
+      NoFee: "This table has no entry fee.",
+      UnknownToken: "This table takes a different token.",
+      AlreadyVerified: "The night log is already verified.",
+      BadCleartexts: "The decrypted values did not match. Try again.",
     };
     if (name && map[name]) return map[name];
     if (/User (rejected|denied)/i.test(e.message)) return "You declined in your wallet.";
+    if (NO_GAS.test(e.message)) return NO_GAS_HELP;
     return e.shortMessage || e.message.split("\n")[0];
   }
   const msg = String((e as Error)?.message ?? e);
   if (/User (rejected|denied)/i.test(msg)) return "You declined in your wallet.";
+  if (NO_GAS.test(msg)) return NO_GAS_HELP;
   return msg.split("\n")[0].slice(0, 180);
 }
+
+const NO_GAS = /insufficient funds|exceeds the balance|gas required exceeds/i;
+const NO_GAS_HELP = "Your wallet needs a little Sepolia ETH for gas. Press “get some free” in the top bar, or use a public faucet.";
 
 export function useGameTx() {
   const client = usePublicClient();

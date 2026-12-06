@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { parseEventLogs, type Address, type Hex } from "viem";
-import { useAccount, usePublicClient } from "wagmi";
-import { EXPLORER, GAME, GAME_ABI } from "../config";
+import { useAccount, usePublicClient, useReadContract } from "wagmi";
+import { EXPLORER, GAME, GAME_ABI, TOKEN, TOKEN_ABI } from "../config";
 import {
   ABSTAIN,
   NIGHT_VERB,
@@ -29,7 +29,7 @@ import {
 } from "../lib/game";
 import { alertsSupported, useAlertsEnabled, useTabAlerts } from "../lib/alerts";
 import { BOT_SERVICE } from "../lib/bots";
-import { QUICK, useQuickStage } from "../lib/quickplay";
+import { useQuickStage, writeQuickStage } from "../lib/quickplay";
 import { useBrowserBots } from "../lib/useBrowserBots";
 import { publishName, savedName, useNames } from "../lib/names";
 import { sound, useAmbience } from "../lib/sound";
@@ -80,11 +80,11 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
     if (!quick.stage || quick.stage === "done" || !game || game.phase === Phase.None || !address) return;
     if (game.phase !== Phase.Lobby || !isHost) return quick.set("done");
     if (quick.stage !== "fill") return;
-    if (bots.step === "playing" || game.playerCount >= QUICK.seats) return quick.set("begin");
+    if (bots.step === "playing" || game.playerCount >= Math.min(quick.seats, game.maxPlayers)) return quick.set("begin");
     // Bots stored by an earlier visit are seated by useBrowserBots itself.
     if (calledBots.current || bots.count > 0 || bots.busy || bots.step === "error") return;
     calledBots.current = true;
-    void bots.fill(Math.max(1, QUICK.seats - game.playerCount));
+    void bots.fill(Math.max(1, Math.min(quick.seats, game.maxPlayers) - game.playerCount));
   }, [quick, game, isHost, bots, address]);
 
   const stage = useRef<HTMLElement>(null);
@@ -517,7 +517,7 @@ function ActionPanel(props: {
   useEffect(() => {
     refetchRef.current = refetch;
   });
-  const readyToBegin = quick.stage === "begin" && isHost && game.phase === Phase.Lobby && game.playerCount >= QUICK.seats && !tx.busy;
+  const readyToBegin = quick.stage === "begin" && isHost && game.phase === Phase.Lobby && game.playerCount >= Math.min(quick.seats, game.maxPlayers) && !tx.busy;
   const { send } = tx;
   useEffect(() => {
     if (!readyToBegin || askedBegin.current) return;
@@ -575,6 +575,8 @@ function ActionPanel(props: {
   // Lobby -----------------------------------------------------------------------------------
   if (game.phase === Phase.Lobby) {
     const paid = game.entryFee > 0n;
+    // Anyone can open a paid table with any token; this site only pays fees in VALE.
+    const foreignToken = paid && game.token.toLowerCase() !== TOKEN.toLowerCase();
     const join = () =>
       paid
         ? run(
@@ -594,16 +596,19 @@ function ActionPanel(props: {
           <>
             <h3>Take a seat</h3>
             <p className="dim">
-              {paid
-                ? `Entry: ${formatVale(game.entryFee)} VALE, sent as an encrypted ERC-7984 transfer. Nobody sees your balance.`
-                : "Free table."}
+              {foreignToken
+                ? "This table asks for a token this site does not support, so you cannot join it from here."
+                : paid
+                  ? `Entry: ${formatVale(game.entryFee)} VALE, sent as an encrypted ERC-7984 transfer. Nobody sees your balance.`
+                  : "Free table."}
             </p>
-            <button className="btn btn-ember wide" disabled={tx.busy} onClick={() => (address ? join() : dispatchEvent(new Event("ll:connect")))}>
+            {paid && !foreignToken && address && <ValeCheck fee={game.entryFee} />}
+            <button className="btn btn-ember wide" disabled={tx.busy || foreignToken} onClick={() => (address ? join() : dispatchEvent(new Event("ll:connect")))}>
               {!address ? "Connect a wallet to sit down" : paid ? "Pay & sit down" : "Sit down"}
             </button>
           </>
         ) : quick.stage && isHost ? (
-          <QuickSteps game={game} bots={bots} begun={tx.busy && tx.step !== "error"} />
+          <QuickSteps game={game} bots={bots} seats={Math.min(quick.seats, game.maxPlayers)} begun={tx.busy && tx.step !== "error"} />
         ) : (
           <>
             <h3>You are seat {me + 1}</h3>
@@ -744,7 +749,7 @@ function ActionPanel(props: {
             </button>
           </>
         )}
-        <Rematch game={game} me={me} talk={talk} />
+        <Rematch game={game} me={me} talk={talk} withBots={bots.count > 0} />
         <a className="btn btn-ghost wide" href="#/tables">
           Back to tables
         </a>
@@ -813,6 +818,50 @@ function NameEditor() {
   );
 }
 
+/**
+ * Before paying: a confidential transfer larger than the balance silently moves 0 (it cannot revert without
+ * revealing the balance), which would seat the player as unpaid. So a wallet that never minted VALE is
+ * offered the faucet first, and everyone is told what happens with too little.
+ */
+function ValeCheck({ fee }: { fee: bigint }) {
+  const { address } = useAccount();
+  const tx = useGameTx();
+  const minted = useReadContract({
+    address: TOKEN,
+    abi: TOKEN_ABI,
+    functionName: "lastFaucet",
+    args: [address!],
+    query: { enabled: Boolean(address) },
+  });
+  const never = minted.data === 0n;
+  return (
+    <div className="vale-check">
+      {never ? (
+        <>
+          <p className="fine">
+            You hold no VALE yet. Mint 100 free test VALE first: with too little, the encrypted transfer moves nothing and you would sit
+            as unpaid.
+          </p>
+          <button
+            className="btn btn-ghost wide"
+            disabled={tx.busy}
+            onClick={async () => {
+              if (await tx.send("faucet", [], undefined, "token")) await minted.refetch();
+            }}
+          >
+            {tx.busy ? STEP_LABEL[tx.step] || "Minting…" : "Get 100 test VALE"}
+          </button>
+          {tx.error && <p className="error">{tx.error}</p>}
+        </>
+      ) : (
+        <p className="fine">
+          Make sure your encrypted balance covers {formatVale(fee)} VALE: with too little the transfer moves nothing and you sit as unpaid.
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** The encrypted "paid in full" flag is readable by the payer only (Zama's encrypted error-code pattern). */
 function PaidCheck({ game, me }: { game: GameView; me: number }) {
   const client = usePublicClient();
@@ -845,11 +894,11 @@ function PaidCheck({ game, me }: { game: GameView; me: number }) {
 }
 
 /** Play now: where the one-click table is, from lighting it to dealing the roles. */
-function QuickSteps({ game, bots, begun }: { game: GameView; bots: ReturnType<typeof useBrowserBots>; begun: boolean }) {
-  const seated = game.playerCount >= QUICK.seats;
+function QuickSteps({ game, bots, seats, begun }: { game: GameView; bots: ReturnType<typeof useBrowserBots>; seats: number; begun: boolean }) {
+  const seated = game.playerCount >= seats;
   const steps: [string, boolean, boolean][] = [
     [`Table ${game.id.toString()} is lit — you hold seat 1`, true, false],
-    [`${QUICK.bots} bots take their seats`, seated, !seated && (bots.busy || bots.step === "playing")],
+    [`Bots take the ${seats - 1} other seats`, seated, !seated && (bots.busy || bots.step === "playing")],
     ["Sign Begin in your wallet — the contract deals every role in the dark", false, seated],
   ];
   return (
@@ -945,7 +994,7 @@ const REMATCH = "::rematch::";
 const isSystemTalk = (m: TalkMessage) => m.text.startsWith(REMATCH);
 
 /** After the game: open a new table with the same settings and invite everyone through table talk. */
-function Rematch({ game, me, talk }: { game: GameView; me: number | null; talk: ReturnType<typeof useTableTalk> }) {
+function Rematch({ game, me, talk, withBots }: { game: GameView; me: number | null; talk: ReturnType<typeof useTableTalk>; withBots: boolean }) {
   const { address } = useAccount();
   const client = usePublicClient();
   const tx = useGameTx();
@@ -979,6 +1028,8 @@ function Rematch({ game, me, talk }: { game: GameView; me: number | null; talk: 
             args: { gameId: bigint };
           }[];
           const id = created.args.gameId.toString();
+          // A game played with this tab's bots: the new table fills itself and asks to begin, like Play now.
+          if (withBots && game.entryFee === 0n) writeQuickStage(created.args.gameId, "fill", game.playerCount);
           await talk.send(me, address, REMATCH + id).catch(() => undefined);
           window.location.hash = `#/table/${id}`;
         }}

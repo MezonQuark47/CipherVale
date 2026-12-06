@@ -22,17 +22,29 @@ export function readQuickStage(id: bigint): QuickStage | null {
   }
 }
 
-export function writeQuickStage(id: bigint, stage: QuickStage) {
+/** `seats`: how many souls to seat before beginning (Play now: 5; a rematch: as many as last time). */
+export function writeQuickStage(id: bigint, stage: QuickStage, seats?: number) {
   try {
     sessionStorage.setItem(key(id), stage);
+    if (seats) sessionStorage.setItem(`${key(id)}:seats`, String(seats));
   } catch {
     /* storage unavailable: the player finishes by hand */
+  }
+}
+
+function readQuickSeats(id: bigint): number {
+  try {
+    const n = Number(sessionStorage.getItem(`${key(id)}:seats`));
+    return n >= 5 && n <= 8 ? n : QUICK.seats;
+  } catch {
+    return QUICK.seats;
   }
 }
 
 /** The table page's view of a quick-play table. */
 export function useQuickStage(id: bigint) {
   const [stage, setStage] = useState(() => readQuickStage(id));
+  const [seats] = useState(() => readQuickSeats(id));
   const set = useCallback(
     (s: QuickStage) => {
       writeQuickStage(id, s);
@@ -40,7 +52,7 @@ export function useQuickStage(id: bigint) {
     },
     [id],
   );
-  return { stage, set };
+  return { stage, set, seats };
 }
 
 /** The "Play now" button's work: gas if needed, then open the table and go there. */
