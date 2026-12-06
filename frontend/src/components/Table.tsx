@@ -58,6 +58,11 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
   const selected = pick && pick.key === phaseKey ? pick.seat : null;
   const setSelected = (seat: number | null) => setPick(seat === null ? null : { key: phaseKey, seat });
   const secrets = useSecrets(id, mySeat, game);
+  // When this player fell, from the chain's own record of it.
+  const fell = useMemo(() => {
+    const d = (chronicle.data ?? []).find((e) => e.kind === "PlayerDied" && mySeat !== null && Number(e.args.seat) === mySeat);
+    return d ? { round: Number(d.args.round), atNight: Boolean(d.args.atNight) } : null;
+  }, [chronicle.data, mySeat]);
   const talk = useTableTalk(id);
   const nameOf = useNames(players);
   const bots = useBrowserBots(id, game);
@@ -153,7 +158,7 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
           <a className="ll-back" href="#/tables">
             ← All tables
           </a>
-          {me !== null && game.phase !== Phase.Lobby && <SealPanel game={game} me={me} secrets={secrets} players={players} nameOf={nameOf} />}
+          {me !== null && game.phase !== Phase.Lobby && <SealPanel game={game} me={me} secrets={secrets} players={players} nameOf={nameOf} fell={fell} />}
           <TableTalk game={game} me={me} talk={talk} nameOf={nameOf} players={players} reads={reads} />
         </div>
         <div className="ll-col right">
@@ -397,12 +402,14 @@ function SealPanel({
   secrets,
   players,
   nameOf,
+  fell,
 }: {
   game: GameView;
   me: number;
   secrets: ReturnType<typeof useSecrets>;
   players: Address[];
   nameOf: (a?: string) => string | undefined;
+  fell: { round: number; atNight: boolean } | null;
 }) {
   const { state, unseal, unsealing, error, readVision, reading } = secrets;
   const role = state.role;
@@ -443,6 +450,12 @@ function SealPanel({
         <span className="role-team">{r.team}</span>
       </div>
       <p className="role-blurb">{r.blurb}</p>
+      {fell && (
+        <p className="fallen-line">
+          You {fell.atNight ? `were taken on night ${fell.round}` : `were banished on day ${fell.round}`}.{" "}
+          {game.phase === Phase.Ended ? "Your role is public now." : "You watch the rest as a ghost."}
+        </p>
+      )}
       {role === 1 && (
         <p className="kin">
           {kin.length ? <>Your kin: {kin.map((s) => `seat ${s + 1} (${nameOf(players[s]) ?? shortAddr(players[s])})`).join(", ")}</> : "You walk alone."}
@@ -456,7 +469,9 @@ function SealPanel({
             return (
               <div key={n} className="vision-row">
                 <span>Night {n}</span>
-                {v && v.shade !== null ? (
+                {fell && n > fell.round ? (
+                  <span className="dim">you were already dead</span>
+                ) : v && v.shade !== null ? (
                   <span className={v.shade ? "tone-wax" : "tone-moss"}>
                     {v.seat !== NO_SEAT ? `${nameOf(players[v.seat]) ?? `seat ${v.seat + 1}`}: ` : ""}
                     {v.shade ? "a Shade" : "not a Shade"}
