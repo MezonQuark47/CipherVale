@@ -15,7 +15,7 @@ the fallen.
 | Id | Role | Team | Night action |
 |---|---|---|---|
 | 0 | Villager | Village | Submits a decoy action (ignored) so their transaction is indistinguishable |
-| 1 | Shade | Shades | Votes for a victim. Shades see who their fellow Shades are |
+| 1 | Shade | Shades | Votes for a victim. Shades see who their fellow Shades are; a mark on a Shade (a fellow or itself) does not count |
 | 2 | Oracle | Village | Inspects one player; privately learns "Shade / not Shade" |
 | 3 | Warden | Village | Protects one player (self allowed, never the same seat two nights in a row); a protected victim survives |
 | 4 | Jester (optional) | Neutral | Submits a decoy. Wins if the village banishes them by day; the game then goes on and the Jester is counted among the winners |
@@ -81,8 +81,12 @@ every role to resolve the night. With FHE the contract resolves it without anyon
 - Optional per-game entry fee paid in an ERC-7984 confidential token (our `VALE` test token with
   a public faucet, or any ERC-7984 such as the Sepolia cUSDT mock).
 - The contract records each player's actually transferred amount (encrypted) and an encrypted
-  "paid in full" flag. Winners split the encrypted pot; a winner who did not pay in full gets 0.
-- Cancelled lobby → each player is refunded their own encrypted amount.
+  "paid in full" flag. The encrypted pot is split among the winners who paid in full; a winner who did not gets 0.
+  How many winners paid is itself encrypted, and FHE divides only by plaintext, so the contract computes pot / k for
+  every possible k and selects the one that matches. Only rounding dust (less than 1 micro-VALE per winner) stays.
+- Cancelled lobby → each player is refunded their own encrypted amount. The host can cancel at any time; once a table
+  has waited 6 hours (`LOBBY_SECONDS`) without starting, anyone can, so an absent host cannot lock the fees.
+- Paid tables only accept the stake token fixed at deployment (`STAKE_TOKEN`, VALE).
 
 ## Bots
 

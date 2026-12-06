@@ -18,6 +18,7 @@ were public.
 | `_notice[round][seat]` | `euint8` | only that player | A Warden's "repeated shield had no effect" would expose the Warden; every player gets one, so they all look alike |
 | `_nightAction[round][seat]` | `euint8` | the acting player; everyone after the game | Same as night targets; opened only once the game is over, for the replay |
 | `_pot`, `_share`, VALE balances | `euint64` | balances: owner only | Exposes players' bankrolls |
+| Paid-winner count (inside `finalizeGame`) | `euint8` | nobody | It is the sum of the winners' `_paid` flags: public, it would leak whose fee was refunded |
 
 ## What is decrypted, and when
 

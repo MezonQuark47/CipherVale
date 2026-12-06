@@ -53,6 +53,11 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
     uint32 public constant MIN_PHASE_SECONDS = 30;
     uint32 public constant MAX_PHASE_SECONDS = 1 days;
     uint256 public constant MAX_MESSAGE_LENGTH = 280;
+    /// @notice A table nobody started within this time may be cancelled (and refunded) by anyone.
+    uint64 public constant LOBBY_SECONDS = 6 hours;
+
+    /// @notice The only ERC-7984 token paid tables may use (set once at deployment).
+    address public immutable STAKE_TOKEN;
 
     struct Game {
         address host;
@@ -164,6 +169,10 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
     error AlreadyClaimed();
     error AlreadyVerified();
 
+    constructor(address stakeToken_) {
+        STAKE_TOKEN = stakeToken_;
+    }
+
     // ---------------------------------------------------------------------------------------------
     // Lobby
     // ---------------------------------------------------------------------------------------------
@@ -182,6 +191,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         if (nightSeconds < MIN_PHASE_SECONDS || nightSeconds > MAX_PHASE_SECONDS) revert InvalidConfig();
         if (daySeconds < MIN_PHASE_SECONDS || daySeconds > MAX_PHASE_SECONDS) revert InvalidConfig();
         if ((token == address(0)) != (entryFee == 0)) revert InvalidConfig();
+        if (token != address(0) && token != STAKE_TOKEN) revert UnknownToken();
 
         gameId = ++gameCount;
         Game storage g = _games[gameId];
@@ -195,6 +205,8 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         g.lastVictim = NO_SEAT;
         g.lastBanished = NO_SEAT;
         g.withJester = withJester;
+        // In the lobby the deadline is when anyone may cancel a table its host abandoned.
+        g.deadline = uint64(block.timestamp) + LOBBY_SECONDS;
 
         emit GameCreated(gameId, msg.sender, maxPlayers, token, entryFee);
 
@@ -242,11 +254,12 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         return exact;
     }
 
-    /// @notice Host cancels a game that has not started. Paid players are refunded.
+    /// @notice Cancel a game that has not started; paid players are refunded. The host can cancel at any time,
+    /// anyone else once the table has waited LOBBY_SECONDS (so an absent host cannot lock the fees).
     function cancelGame(uint256 gameId) external {
         Game storage g = _games[gameId];
         _expectPhase(g, Phase.Lobby);
-        if (msg.sender != g.host) revert NotHost();
+        if (msg.sender != g.host && block.timestamp < g.deadline) revert NotHost();
         g.phase = Phase.Cancelled;
 
         if (g.token != address(0)) {
@@ -328,7 +341,9 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
             if (!_isAlive(g, s)) continue;
             ebool hit = FHE.eq(target, s);
 
-            euint8 tally = FHE.add(_tally[gameId][s], FHE.asEuint8(FHE.and(iAmShade, hit)));
+            // A Shade's mark on a Shade (a fellow Shade or itself) does not count.
+            ebool mark = FHE.and(FHE.and(iAmShade, hit), FHE.not(_isShade[gameId][s]));
+            euint8 tally = FHE.add(_tally[gameId][s], FHE.asEuint8(mark));
             FHE.allowThis(tally);
             _tally[gameId][s] = tally;
 
@@ -490,11 +505,7 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         g.winnerCount = winners;
         g.phase = Phase.Ended;
 
-        if (g.token != address(0) && winners > 0) {
-            euint64 share = FHE.div(_pot[gameId], uint64(winners));
-            FHE.allowThis(share);
-            _share[gameId] = share;
-        }
+        if (g.token != address(0) && winners > 0) _splitPot(gameId, roles, g, winners);
 
         emit RolesAudited(gameId, roles);
         emit PhaseChanged(gameId, Phase.Ended, g.round, 0);
@@ -573,7 +584,8 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         if (nightLogVerified[gameId]) revert AlreadyVerified();
         uint16[] memory keys = _nightLogKeys[gameId];
         if (cleartexts.length != keys.length * 32) revert BadCleartexts();
-        FHE.checkSignatures(_nightLogHandles[gameId], cleartexts, decryptionProof);
+        // A game nobody acted in at night has nothing to decrypt; its (empty) log is recorded as is.
+        if (keys.length > 0) FHE.checkSignatures(_nightLogHandles[gameId], cleartexts, decryptionProof);
         nightLogVerified[gameId] = true;
 
         uint8[] memory targets = new uint8[](keys.length);
@@ -665,6 +677,22 @@ contract Ciphervale is ZamaEthereumConfig, IERC7984Receiver {
         FHE.allowThis(notice);
         FHE.allow(notice, msg.sender);
         _notice[gameId][round][me] = notice;
+    }
+
+    /// @dev The pot goes to the winners who paid in full. Who paid is encrypted, so their number is too, and FHE
+    /// only divides by plaintext: the share is pot / k for the k that equals that encrypted count (k <= winners).
+    function _splitPot(uint256 gameId, uint8[] memory roles, Game storage g, uint8 winners) private {
+        euint8 paidWinners = FHE.asEuint8(0);
+        for (uint8 s = 0; s < roles.length; ++s) {
+            if (_isWinner(g, roles[s])) paidWinners = FHE.add(paidWinners, FHE.asEuint8(_paid[gameId][s]));
+        }
+        euint64 pot = _pot[gameId];
+        euint64 share = FHE.asEuint64(0);
+        for (uint8 k = 1; k < winners + 1; ++k) {
+            share = FHE.select(FHE.eq(paidWinners, k), k == 1 ? pot : FHE.div(pot, uint64(k)), share);
+        }
+        FHE.allowThis(share);
+        _share[gameId] = share;
     }
 
     function _beginNight(uint256 gameId, Game storage g) private {

@@ -49,10 +49,10 @@ describe("Ciphervale", function () {
       console.warn("This test suite runs only against the FHEVM mock environment");
       this.skip();
     }
-    game = (await (await ethers.getContractFactory("Ciphervale")).deploy()) as unknown as Ciphervale;
-    gameAddr = await game.getAddress();
     token = (await (await ethers.getContractFactory("ValeToken")).deploy()) as unknown as ValeToken;
     tokenAddr = await token.getAddress();
+    game = (await (await ethers.getContractFactory("Ciphervale")).deploy(tokenAddr)) as unknown as Ciphervale;
+    gameAddr = await game.getAddress();
   });
 
   // -------------------------------------------------------------------------------------------
@@ -170,6 +170,12 @@ describe("Ciphervale", function () {
         game,
         "InvalidConfig",
       );
+      // Paid tables only take the stake token: a made-up "token" could otherwise seat any address.
+      await expect(game.createGame(8, NIGHT, DAY, signers[5].address, FEE, false)).to.be.revertedWithCustomError(
+        game,
+        "UnknownToken",
+      );
+      expect(await game.STAKE_TOKEN()).to.eq(tokenAddr);
     });
 
     it("rejects double joins, full lobbies and early starts", async function () {
@@ -187,6 +193,13 @@ describe("Ciphervale", function () {
       await expect(game.connect(players[0]).cancelGame(id)).to.emit(game, "GameCancelled");
       expect((await game.getGame(id)).phase).to.eq(Phase.Cancelled);
       await expect(game.connect(signers[5]).join(id)).to.be.revertedWithCustomError(game, "WrongPhase");
+    });
+
+    it("lets anyone cancel a lobby its host abandoned", async function () {
+      const { id } = await freeGame(3);
+      await expect(game.connect(signers[9]).cancelGame(id)).to.be.revertedWithCustomError(game, "NotHost");
+      await time.increase(Number(await game.LOBBY_SECONDS()));
+      await expect(game.connect(signers[9]).cancelGame(id)).to.emit(game, "GameCancelled");
     });
   });
 
@@ -470,6 +483,30 @@ describe("Ciphervale", function () {
       expect(roles.length).to.eq(5);
     });
 
+    it("a Shade's mark on itself does not count", async function () {
+      const { id, players, roles } = await startedGame(5);
+      const shade = roles.indexOf(SHADE);
+      const warden = roles.indexOf(WARDEN);
+      await night(id, players, nightPlan(roles, range(5), shade, warden, shade));
+      await game.closeNight(id);
+      const { cleartexts, proof } = await reveal(id);
+      await expect(game.resolveNight(id, cleartexts, proof)).to.emit(game, "NobodyDied");
+      expect((await game.getGame(id)).deadShades).to.eq(0);
+    });
+
+    it("a Shade's mark on a fellow Shade does not count", async function () {
+      const { id, players, roles } = await startedGame(7);
+      const [s1, s2] = seatsWith(roles, SHADE);
+      const warden = roles.indexOf(WARDEN);
+      const plan = nightPlan(roles, range(7), s2, warden, s1);
+      plan[s2] = s1;
+      await night(id, players, plan);
+      await game.closeNight(id);
+      const { cleartexts, proof } = await reveal(id);
+      await expect(game.resolveNight(id, cleartexts, proof)).to.emit(game, "NobodyDied");
+      expect((await game.getGame(id)).deadShades).to.eq(0);
+    });
+
     it("no Shade vote means nobody dies", async function () {
       const { id, players, roles } = await startedGame(5);
       const plan = nightPlan(roles, range(5), 0, 0, 0);
@@ -657,6 +694,24 @@ describe("Ciphervale", function () {
       expect(oracle).to.not.eq(-1);
     });
 
+    it("records an empty night log when nobody acted at night", async function () {
+      const { id, players, roles } = await startedGame(5);
+      const shade = roles.indexOf(SHADE);
+      await time.increase(NIGHT + 1);
+      await game.closeNight(id);
+      await resolveNight(id);
+      const votes: Record<number, number> = {};
+      for (const s of range(5)) votes[s] = shade;
+      await day(id, players, votes);
+      await game.closeDay(id);
+      await resolveDay(id);
+      expect((await game.getGame(id)).phase).to.eq(Phase.FinalReveal);
+      const [keys] = await game.getNightLog(id);
+      expect(keys.length).to.eq(0);
+      await expect(game.verifyNightLog(id, "0x", "0x")).to.emit(game, "NightLogVerified");
+      expect(await game.nightLogVerified(id)).to.eq(true);
+    });
+
     it("rejects a forged final reveal", async function () {
       const { id, players, roles } = await startedGame(5);
       const shade = roles.indexOf(SHADE);
@@ -740,6 +795,14 @@ describe("Ciphervale", function () {
       for (const p of players) expect(await balanceOf(p)).to.eq(100_000_000n);
     });
 
+    it("refunds every paid player when a stranger cancels a lobby its host abandoned", async function () {
+      const { id, players } = await paidGame(3);
+      await expect(game.connect(signers[9]).cancelGame(id)).to.be.revertedWithCustomError(game, "NotHost");
+      await time.increase(Number(await game.LOBBY_SECONDS()));
+      await game.connect(signers[9]).cancelGame(id);
+      for (const p of players) expect(await balanceOf(p)).to.eq(100_000_000n);
+    });
+
     it("winners split the encrypted pot; losers and double claims are rejected", async function () {
       const n = 5;
       const { id, players } = await paidGame(n);
@@ -768,7 +831,7 @@ describe("Ciphervale", function () {
       await expect(game.connect(winner).claim(id)).to.be.revertedWithCustomError(game, "AlreadyClaimed");
     });
 
-    it("a winner who did not pay in full receives nothing", async function () {
+    it("a winner who did not pay in full receives nothing; the pot is split among those who did", async function () {
       const n = 5;
       const { id, players } = await paidGame(n, [FEE, FEE, FEE, FEE, 1n]);
       await game.connect(players[0]).startGame(id);
@@ -790,11 +853,60 @@ describe("Ciphervale", function () {
         await game.connect(players[4]).claim(id);
         expect(await balanceOf(players[4])).to.eq(before);
       }
-      // The pot only contains the four full fees.
-      const payer = players[[0, 1, 2, 3].find((s) => roles[s] !== SHADE)!];
-      const before = await balanceOf(payer);
-      await game.connect(payer).claim(id);
-      expect((await balanceOf(payer)) - before).to.eq((FEE * 4n) / 4n);
+      // The pot holds the four full fees and goes to the winners who paid them: nothing is left behind
+      // but rounding dust (less than one micro-VALE per winner).
+      const paidWinners = [0, 1, 2, 3].filter((s) => roles[s] !== SHADE);
+      let total = 0n;
+      for (const s of paidWinners) {
+        const before = await balanceOf(players[s]);
+        await game.connect(players[s]).claim(id);
+        const got = (await balanceOf(players[s])) - before;
+        expect(got).to.eq((FEE * 4n) / BigInt(paidWinners.length));
+        total += got;
+      }
+      expect(FEE * 4n - total).to.be.lessThan(BigInt(paidWinners.length));
+    });
+
+    it("splits an 8-player pot under the Sepolia HCU limits", async function () {
+      const n = 8;
+      const { id, players } = await paidGame(n);
+      await game.connect(players[0]).startGame(id);
+      const roles = await decryptRoles(id, players);
+      const [s1, s2] = seatsWith(roles, SHADE);
+      const warden = roles.indexOf(WARDEN);
+      const oracle = roles.indexOf(ORACLE);
+      // Night 1: the Shades mark the Warden, who shields itself. Day 1: the first Shade is banished.
+      await night(id, players, nightPlan(roles, range(n), warden, warden, s1));
+      await game.closeNight(id);
+      await resolveNight(id);
+      let votes: Record<number, number> = {};
+      for (const s of range(n)) votes[s] = s1;
+      await day(id, players, votes);
+      await game.closeDay(id);
+      await resolveDay(id);
+      // Night 2: the last Shade marks the Oracle, who is shielded. Day 2: the last Shade is banished.
+      const alive = range(n).filter((s) => s !== s1);
+      await night(id, players, nightPlan(roles, alive, oracle, oracle, s2));
+      await game.closeNight(id);
+      await resolveNight(id);
+      votes = {};
+      for (const s of alive) votes[s] = s2;
+      await day(id, players, votes);
+      await game.closeDay(id);
+      await resolveDay(id);
+
+      const { cleartexts, proof } = await reveal(id);
+      const receipt = (await (await game.finalizeGame(id, cleartexts, proof)).wait()) as Parameters<
+        typeof fhevm.computeTransactionHCU
+      >[0];
+      const info = fhevm.computeTransactionHCU(receipt);
+      console.log(`      finalizeGame (8 paid, 6 winners): ${info.globalHCU} HCU, depth ${info.maxHCUDepth}`);
+      expect(info.globalHCU).to.be.lessThan(20_000_000);
+      expect(info.maxHCUDepth).to.be.lessThan(5_000_000);
+      expect((await game.getGame(id)).winnerCount).to.eq(6);
+      const before = await balanceOf(players[oracle]);
+      await game.connect(players[oracle]).claim(id);
+      expect((await balanceOf(players[oracle])) - before).to.eq((FEE * 8n) / 6n);
     });
 
     it("the banished Jester wins and shares the pot with the winning team", async function () {

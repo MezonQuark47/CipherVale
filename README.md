@@ -25,7 +25,7 @@ Built on the Zama Protocol (FHEVM) · deployed on Sepolia.
 - **Verified verdicts.** Every opened value is checked onchain with `FHE.checkSignatures`.
 - **Full replay after the game.** All night actions become publicly decryptable at the end and the log is verified onchain ("What happened in the dark").
 - **Private notices** (Zama's encrypted error-code pattern): a Warden repeating a shield, or a player whose entry fee was refunded, is told privately instead of a revert that would leak their role.
-- **ERC-7984 stakes.** Optional confidential VALE entry fee; winners split an encrypted pot.
+- **ERC-7984 stakes.** Optional confidential VALE entry fee; the winners who paid in full split an encrypted pot.
 - **Optional Jester** (host's choice): wins if the village banishes them by day.
 - **Playable alone, in one click.** "Play now" opens a five-seat table and seats four bot players that run inside your own tab: throwaway wallets that only decrypt their own role, sealing their moves with your browser's Zama SDK. You sign twice: open, then begin. "Fill with bots" does the same for any free table.
 - **Arrive with an empty wallet.** A small drip sends a new player enough Sepolia ETH for a few games (only when their balance is low, once a day).
@@ -114,7 +114,7 @@ a reorg would at worst replay a deal, never leak another player's role.
 
 | Contract | Address |
 |---|---|
-| Ciphervale | [`0x62a22372945Bf24746e2326B45354b98695f711e`](https://sepolia.etherscan.io/address/0x62a22372945Bf24746e2326B45354b98695f711e#code) |
+| Ciphervale | [`0x7184051B0E9adfC74A6E1BA6F8bF37bAA1895AF9`](https://sepolia.etherscan.io/address/0x7184051B0E9adfC74A6E1BA6F8bF37bAA1895AF9#code) |
 | ValeToken (ERC-7984) | [`0x8477bbE0262789123a756EF95a9c786e9eAc5D02`](https://sepolia.etherscan.io/address/0x8477bbE0262789123a756EF95a9c786e9eAc5D02#code) |
 
 Both contracts are source-verified on Etherscan and have been played end-to-end on Sepolia
@@ -128,7 +128,7 @@ Requirements: Node 22.
 # contracts
 cd contracts
 npm install
-npm test                      # 44 tests in the FHEVM mock environment
+npm test                      # 50 tests in the FHEVM mock environment
 npm run lint                  # solhint + eslint + prettier
 
 # secrets for deployment / bots live in ../.env (git-ignored):
@@ -169,18 +169,19 @@ npm run serve                 # gas for browser bots and new players (PORT, ALLO
 
 ## Tests
 
-`contracts/test/Ciphervale.ts` (44 tests) covers lobby rules, role dealing for 5–8 players with
+`contracts/test/Ciphervale.ts` (50 tests) covers lobby rules, role dealing for 5–8 players with
 and without a Jester, randomness across games, access control (a player cannot decrypt another's
-role, insight or notice; roles are not publicly decryptable mid-game), night kills, Warden saves
-and the no-repeat rule with its private notice, Oracle insights, tie-breaking, secret ballots,
-forged-verdict and replay rejection, full games to every win condition, the Jester's win and
-loss, the role audit, the night-log audit, ERC-7984 fees, refunds and payouts, and an HCU budget
-check for every FHE-heavy transaction. CI runs them on every push.
+role, insight or notice; roles are not publicly decryptable mid-game), night kills, Shades unable
+to mark Shades, Warden saves and the no-repeat rule with its private notice, Oracle insights,
+tie-breaking, secret ballots, forged-verdict and replay rejection, full games to every win condition,
+the Jester's win and loss, the role audit, the night-log audit (also an empty one), ERC-7984 fees,
+the stake-token check, refunds (also when a stranger closes an abandoned lobby), a pot split among
+the winners who paid in full, and an HCU budget check for every FHE-heavy transaction. CI runs them on every push.
 
 ## Known limitations
 
-- A paid table whose host never starts it keeps the entry fees until the host cancels it: only the host may cancel
-  a table that is still gathering. Free tables have nothing at stake.
+- Splitting the pot leaves rounding dust (under 1 micro-VALE per winner) in the contract, and if no winner paid in
+  full the pot stays there.
 - Table talk and nicknames live on public Nostr relays and are not signed by the wallet, so a determined user could
   post under another seat. Actions, ballots and verdicts are onchain and cannot be spoofed.
 - One person controlling several seats can share what those seats know; no social-deduction game can prevent that.
