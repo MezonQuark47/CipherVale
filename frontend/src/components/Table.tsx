@@ -115,8 +115,11 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
         <Hud game={game} now={now} title={title} sub={sub} xray={xray} hood={hood} onXray={() => setXray((v) => !v)} onHood={() => setHood((v) => !v)} />
         <div className="ll-xbanner">You are seeing what Sepolia sees · ciphertext handles only</div>
         <div className="ll-col left">
-          <TableTalk game={game} me={me} talk={talk} nameOf={nameOf} players={players} />
+          <a className="ll-back" href="#/tables">
+            ← All tables
+          </a>
           {me !== null && game.phase !== Phase.Lobby && <SealPanel game={game} me={me} secrets={secrets} players={players} nameOf={nameOf} />}
+          <TableTalk game={game} me={me} talk={talk} nameOf={nameOf} players={players} />
         </div>
         <div className="ll-col right">
           <ActionPanel
@@ -474,8 +477,8 @@ function ActionPanel(props: {
                 ? `Entry: ${formatVale(game.entryFee)} VALE, sent as an encrypted ERC-7984 transfer. Nobody sees your balance.`
                 : "Free table."}
             </p>
-            <button className="btn btn-ember wide" disabled={!address || tx.busy} onClick={join}>
-              {!address ? "Connect a wallet" : paid ? "Pay & sit down" : "Sit down"}
+            <button className="btn btn-ember wide" disabled={tx.busy} onClick={() => (address ? join() : dispatchEvent(new Event("ll:connect")))}>
+              {!address ? "Connect a wallet to sit down" : paid ? "Pay & sit down" : "Sit down"}
             </button>
           </>
         ) : (
@@ -489,7 +492,7 @@ function ActionPanel(props: {
         )}
         {isHost && (
           <div className="host-tools">
-            <button className="btn btn-wax wide" disabled={game.playerCount < 5 || tx.busy} onClick={() => run("startGame", [game.id])}>
+            <button className={`btn btn-wax wide ${game.playerCount >= 5 && !tx.busy ? "ll-ready" : ""}`} disabled={game.playerCount < 5 || tx.busy} onClick={() => run("startGame", [game.id])}>
               {game.playerCount < 5 ? `Need ${5 - game.playerCount} more` : "Begin — deal the roles"}
             </button>
             <button className="link dim" disabled={tx.busy} onClick={() => run("cancelGame", [game.id])}>
@@ -703,35 +706,61 @@ function PaidCheck({ game, me }: { game: GameView; me: number }) {
   );
 }
 
+const BOT_STEPS: [string, string][] = [
+  ["waking", "Waking the bot service"],
+  ["funding", "Sending each bot a little Sepolia gas"],
+  ["seating", "Bots take their seats"],
+  ["playing", "Seated · they play from this tab"],
+];
+
 function FillWithBots({ game, bots }: { game: GameView; bots: ReturnType<typeof useBrowserBots> }) {
   const missing = Math.max(1, 5 - game.playerCount);
   return (
     <div className="fill-bots">
       <button className="btn btn-ghost wide" disabled={bots.busy} onClick={() => bots.fill(missing)}>
-        {bots.busy
-          ? "Seating bots…"
-          : game.playerCount >= 5
-            ? "Add another bot"
-            : `Fill ${missing} seat${missing === 1 ? "" : "s"} with bots`}
+        {bots.busy ? "Seating bots…" : game.playerCount >= 5 ? "Add another bot" : `Fill ${missing} seat${missing === 1 ? "" : "s"} with bots`}
       </button>
-      <p className="fine">Bots play from this tab, using your browser to seal their moves. Keep it open until the game ends.</p>
-      {bots.error && <p className="error">{bots.error}</p>}
+      {!bots.busy && bots.step !== "playing" && (
+        <p className="fine">Takes about a minute. Bots play from this tab, using your browser to seal their moves — keep it open until the game ends.</p>
+      )}
+      {bots.error && (
+        <p className="error">
+          {bots.error}{" "}
+          <button className="link" onClick={() => bots.fill(missing)}>
+            Try again
+          </button>
+        </p>
+      )}
     </div>
   );
 }
 
-/** A small live line about what this tab's bots are doing. */
+/** Live progress of this tab's bots: each step, the current line and the time spent. */
 function BotStatusLine({ bots }: { bots: ReturnType<typeof useBrowserBots> }) {
+  const now = useNow();
   if (!bots.count && !bots.busy) return null;
+  const cur = BOT_STEPS.findIndex(([k]) => k === bots.step);
+  const secs = bots.startedAt && bots.busy ? Math.max(0, Math.round((now * 1000 - bots.startedAt) / 1000)) : null;
   return (
     <div className="card bot-status">
-      <span className="bot-dot" />
-      <div>
+      <div className="bot-head">
+        <span className={`bot-dot ${bots.step === "error" ? "err" : ""}`} />
         <b>
-          {bots.count} bot{bots.count === 1 ? "" : "s"} playing from this tab
+          {bots.count ? `${bots.count} bot${bots.count === 1 ? "" : "s"} at this table` : "Calling bots"}
         </b>
-        <span className="dim">{bots.status?.line ?? "warming up…"}</span>
+        {secs !== null && <span className="mono dim">{secs}s</span>}
       </div>
+      {bots.busy || bots.step === "playing" ? (
+        <ol className="bot-steps">
+          {BOT_STEPS.map(([k, label], i) => (
+            <li key={k} className={i < cur || bots.step === "playing" ? "done" : i === cur ? "now" : ""}>
+              {label}
+              {k === "waking" && i === cur && <em> — the free server can take up to a minute</em>}
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      <span className="dim">{bots.status?.line ?? ""}</span>
     </div>
   );
 }

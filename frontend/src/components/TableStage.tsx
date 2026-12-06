@@ -272,11 +272,24 @@ export function Hood(props: { open: boolean; game: GameView; me: number | null; 
 export function TableIntro({ stage, id, title, souls }: { stage: RefObject<HTMLElement | null>; id: bigint; title: string; souls: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const tl = useRef<gsap.core.Timeline | null>(null);
-  const [done, setDone] = useState(false);
+  // Played once per table and browser session; coming back to the table goes straight in.
+  const seenKey = `cv:intro:${id}`;
+  const [done, setDone] = useState(() => {
+    try {
+      return sessionStorage.getItem(seenKey) !== null;
+    } catch {
+      return false;
+    }
+  });
   // A passive effect: the stage's ref is attached only after children's layout effects run.
   useEffect(() => {
     const st = stage.current;
     if (!st || !ref.current) return;
+    try {
+      sessionStorage.setItem(seenKey, "1");
+    } catch {
+      /* storage unavailable */
+    }
     const ctx = gsap.context(() => {
       const ui = st.querySelectorAll(".ll-hud, .ll-col");
       tl.current = gsap
@@ -293,7 +306,7 @@ export function TableIntro({ stage, id, title, souls }: { stage: RefObject<HTMLE
     }, stage);
     return () => ctx.revert();
     // Played once, when the table first opens.
-  }, [stage]);
+  }, [stage, seenKey]);
   if (done) return null;
   return (
     <div className="ll-intro" ref={ref} onClick={() => tl.current?.progress(1)}>

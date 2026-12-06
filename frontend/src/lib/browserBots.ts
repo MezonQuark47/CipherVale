@@ -205,11 +205,11 @@ export class BrowserBotTable {
 
   /** Join the table (free tables only). Skips bots that already sit here. */
   async join() {
-    for (const bot of this.bots) {
+    for (const [k, bot] of this.bots.entries()) {
       if (this.stopped) return;
       const seat = Number(await publicClient.readContract({ address: GAME, abi: GAME_ABI, functionName: "seatOf", args: [this.gameId, bot.address] }));
       if (seat !== NO_SEAT) continue;
-      this.status(`${bot.label} is sitting down…`);
+      this.status(`Bot ${k + 1} of ${this.bots.length} is sitting down…`);
       // The faucet's transfer may not be visible yet on a lagging load-balanced RPC node.
       for (let i = 0; i < 20; i++) {
         if ((await publicClient.getBalance({ address: bot.address })) > 0n) break;
@@ -398,7 +398,9 @@ function aliveSeats(g: GameView) {
  * Makes sure `extra` more bots will sit at the table: bots created earlier that never got a seat
  * are reused first, then new throwaway wallets are created. Asks the bot service for a little gas.
  */
-export async function createAndFundBots(gameId: bigint, extra: number): Promise<Hex[]> {
+export async function createAndFundBots(gameId: bigint, extra: number, onStep?: (step: "waking" | "funding") => void): Promise<Hex[]> {
+  onStep?.("waking");
+  await wakeBotService();
   const keys = [...storedBotKeys(gameId)];
   const seats = await Promise.all(
     botAddresses(keys).map(
@@ -408,13 +410,34 @@ export async function createAndFundBots(gameId: bigint, extra: number): Promise<
   const seated = seats.filter((s) => Number(s) !== NO_SEAT).length;
   while (keys.length < seated + extra) keys.push(generatePrivateKey());
   storeBotKeys(gameId, keys);
-  const res = await fetch(`${BOT_SERVICE}/fund`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ addresses: botAddresses(keys) }),
-  });
+  onStep?.("funding");
+  let res: Response;
+  try {
+    res = await fetch(`${BOT_SERVICE}/fund`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ addresses: botAddresses(keys) }),
+      signal: AbortSignal.timeout(120_000),
+    });
+  } catch {
+    throw new Error("The bot service did not answer. It runs on a free server that sleeps when idle — try again in a minute.");
+  }
   const body = (await res.json().catch(() => ({}))) as { error?: string };
-  if (!res.ok) throw new Error(body.error ?? `Bot faucet answered ${res.status}`);
+  if (!res.ok) throw new Error(body.error ?? `The bot service answered ${res.status}. Try again in a minute.`);
   return keys;
 }
 
+
+let waking: Promise<boolean> | null = null;
+/**
+ * The bot service runs on a free server that sleeps after 15 idle minutes and needs up to a minute to wake.
+ * Called as soon as an open table is shown, so the wait usually happens before anyone presses the button.
+ */
+export function wakeBotService(): Promise<boolean> {
+  if (!BOT_SERVICE) return Promise.resolve(false);
+  waking ??= fetch(`${BOT_SERVICE}/health`, { signal: AbortSignal.timeout(90_000) })
+    .then((r) => r.ok)
+    .catch(() => false)
+    .finally(() => setTimeout(() => (waking = null), 5 * 60_000));
+  return waking;
+}
