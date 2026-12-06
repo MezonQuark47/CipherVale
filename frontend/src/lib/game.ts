@@ -152,7 +152,8 @@ export function useGame(id: bigint | null) {
       },
     ],
     allowFailure: false,
-    query: { enabled, refetchInterval: 4000 },
+    // Keeps polling in a background tab, so phase alerts can fire while the player is elsewhere.
+    query: { enabled, refetchInterval: 4000, refetchIntervalInBackground: true },
   });
   type Snapshot = [Record<string, unknown>, Address[], number[], Hex[], number];
   const fresh = res.data as unknown as Snapshot | undefined;
@@ -234,6 +235,7 @@ export function useChronicle(id: bigint | null) {
     queryKey: ["chronicle", GAME, id?.toString()],
     enabled: Boolean(client && GAME && id !== null),
     refetchInterval: 5000,
+    refetchIntervalInBackground: true,
     queryFn: async (): Promise<ChronicleEntry[]> => {
       const created = await client!.getContractEvents({
         address: GAME,

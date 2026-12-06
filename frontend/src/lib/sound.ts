@@ -135,6 +135,20 @@ class SoundEngine {
     osc.stop(ctx.currentTime + at + dur + 0.05);
   }
 
+  /** Unlocks audio from a click, so an alert can still ring later from a background tab. */
+  prime() {
+    this.ensure();
+  }
+
+  /** A short two-note call for "your move", played for alerts even when ambience is off. */
+  chime() {
+    try {
+      [880, 1320].forEach((f, i) => this.tone(f, i * 0.16, 0.7, "sine", 0.16));
+    } catch {
+      /* audio unavailable */
+    }
+  }
+
   play(cue: Cue) {
     if (!this.enabled) return;
     switch (cue) {

@@ -28,12 +28,13 @@ import {
 } from "./bots/brain";
 import { Phase, parseGame, type GameView } from "./game";
 import { getPool, talkTopic, TALK_KIND, TALK_RELAYS } from "./talk";
+// Bots keep their pace while the player looks at another tab.
+import { sleep } from "./ticker";
 
 const NO_SEAT = 255;
 const POLL_MS = 4000;
 const ZERO = ("0x" + "0".repeat(64)) as Hex;
 const publicClient = createPublicClient({ chain: sepolia, transport: http(RPC_URL) });
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const short = (e: unknown) => String((e as Error)?.message ?? e).split(/\r?\n/)[0].slice(0, 140);
 
 // ---------------------------------------------------------------------------------------------
