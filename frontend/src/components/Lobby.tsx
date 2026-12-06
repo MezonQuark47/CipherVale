@@ -12,6 +12,13 @@ import { QUICK, useQuickPlay } from "../lib/quickplay";
 // Tables (live from Sepolia)
 // ---------------------------------------------------------------------------------------------
 
+const EMPTY: Record<TableFilter, string> = {
+  open: "No open tables right now. Light one, or press Play now and bots take the empty seats.",
+  live: "No game is being played right now. Press Play now to start one with bots.",
+  ended: "No game has ended yet.",
+  all: "No tables yet. Press Play now to light the first one.",
+};
+
 export function TableList({ open, limit, filter = "all" }: { open: (id: bigint) => void; limit?: number; filter?: TableFilter }) {
   const { data, isLoading } = useGames();
   const { address } = useAccount();
@@ -21,7 +28,7 @@ export function TableList({ open, limit, filter = "all" }: { open: (id: bigint) 
     ScrollTrigger.refresh();
   }, [rows.length]);
   if (isLoading) return <p className="ll-empty">Reading the valley…</p>;
-  if (!rows.length) return <p className="ll-empty">{filter === "open" ? "No open tables right now. Light one — and fill it with bots if nobody comes." : "Nothing here yet."}</p>;
+  if (!rows.length) return <p className="ll-empty">{EMPTY[filter]}</p>;
   return (
     <div>
       {rows.slice(0, limit ?? rows.length).map((g) => (

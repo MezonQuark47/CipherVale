@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { RoleEmblem } from "./scene/Avatar";
 
 const STEPS = [
@@ -6,7 +6,8 @@ const STEPS = [
     title: "Get ready",
     body: (
       <>
-        Install MetaMask (or any browser wallet) and switch to <b>Sepolia</b>. Grab a little test ETH from a faucet such as{" "}
+        Install MetaMask (or any browser wallet) and switch to <b>Sepolia</b>. Empty wallet? Press <b>get some free</b> in
+        the top bar and the site sends you a little test ETH, or use a faucet such as{" "}
         <a href="https://cloud.google.com/application/web3/faucet/ethereum/sepolia" target="_blank" rel="noreferrer">
           Google Cloud
         </a>{" "}
@@ -77,6 +78,16 @@ const ROLE_CARDS = [
 export function HowToPlay({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState(0);
   const s = STEPS[step];
+  // Escape closes; the arrow keys page through the steps.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      if (e.key === "ArrowRight") setStep((i) => Math.min(STEPS.length - 1, i + 1));
+      if (e.key === "ArrowLeft") setStep((i) => Math.max(0, i - 1));
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [onClose]);
   return (
     <div className="howto" onClick={onClose}>
       <div className="howto-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="How to play">

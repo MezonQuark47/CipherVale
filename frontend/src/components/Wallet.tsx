@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Hex } from "viem";
 import { useAccount, useConnect, useConnection, useDisconnect, useReadContract, useSwitchChain } from "wagmi";
 import { sepolia } from "wagmi/chains";
@@ -49,18 +49,36 @@ function WalletPicker({
 }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
   // Any "Connect a wallet" button in the app opens this picker.
   useEffect(() => {
     const show = () => setOpen(true);
     addEventListener("ll:connect", show);
     return () => removeEventListener("ll:connect", show);
   }, []);
+  // It closes on Escape, on a click elsewhere and when the page changes.
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    const onDown = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) close();
+    };
+    addEventListener("keydown", onKey);
+    addEventListener("pointerdown", onDown);
+    addEventListener("hashchange", close);
+    return () => {
+      removeEventListener("keydown", onKey);
+      removeEventListener("pointerdown", onDown);
+      removeEventListener("hashchange", close);
+    };
+  }, [open]);
   // The generic "Injected" connector duplicates a discovered wallet; show it only if nothing was discovered.
   const discovered = connectors.filter((c) => c.type === "injected" && c.id !== "injected");
   const list = discovered.length ? discovered : connectors;
 
   return (
-    <div className="picker">
+    <div className="picker" ref={box}>
       <button className="btn btn-ember" disabled={isPending} onClick={() => setOpen((o) => !o)}>
         {isPending ? "Opening wallet…" : "Connect wallet"}
       </button>

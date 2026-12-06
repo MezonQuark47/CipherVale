@@ -58,7 +58,8 @@ export default function App() {
       const r = readRoute();
       setRoute(r);
       window.scrollTo({ top: 0 });
-      if (r.page !== "landing" && firstVisit()) setHowto(true);
+      // A new page closes the guide, except on the first visit to the tables, where it opens once.
+      setHowto(r.page !== "landing" && firstVisit());
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
