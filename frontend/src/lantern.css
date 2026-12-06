@@ -457,3 +457,14 @@ button.gas-pill { cursor: pointer; }
 .alert-toggle { padding: 14px 16px; border: 1px solid var(--faint); background: rgba(5, 7, 11, 0.55); }
 .alert-toggle .ll-toggle { font-size: 14px; }
 .alert-toggle .fine { margin: 8px 0 0; }
+
+/* ---------------------------------------------------------------- oracle vision */
+.reveal-card.quick { animation-delay: 0.15s; }
+.vision-reveal .reveal-stage { height: 520px; }
+.vision-figure { display: grid; place-items: center; margin: 6px 0 2px; filter: drop-shadow(0 0 24px color-mix(in srgb, var(--tone) 55%, transparent)); }
+.vision-name { margin: 0; font-family: var(--mono); font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--bone); }
+.vision-reveal h2 { margin-top: 0; }
+.vision-now { margin: 10px 0 4px; padding: 12px 14px; border: 1px solid var(--line); font-size: 17px; line-height: 1.4; }
+.vision-now.shade { border-color: rgba(208, 69, 47, 0.6); background: rgba(208, 69, 47, 0.1); color: #f0a495; }
+.vision-now.clear { border-color: rgba(111, 167, 154, 0.6); background: rgba(111, 167, 154, 0.1); color: var(--moss); }
+.vision-now b { color: var(--bone); font-weight: 500; }

@@ -37,7 +37,7 @@ import { useTableTalk, type TalkMessage } from "../lib/talk";
 import { NightReplay } from "./Replay";
 import { RoleEmblem, Villager } from "./scene/Avatar";
 import { lookFor } from "./scene/looks";
-import { Moments, RoleReveal } from "./scene/Moments";
+import { Moments, RoleReveal, VisionReveal } from "./scene/Moments";
 import { Clearing } from "./scene/Clearing";
 import { Hood, Hud, TableIntro } from "./TableStage";
 import { useRoleHandles } from "../lib/stage";
@@ -168,6 +168,18 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
             talk={talk}
             bots={bots}
             quick={quick}
+            vision={
+              secrets.state.role === 2
+                ? {
+                    ...secrets.state.visions[game.round],
+                    reading: secrets.reading[game.round],
+                    name: (() => {
+                      const s = secrets.state.visions[game.round]?.seat;
+                      return s !== undefined && s !== NO_SEAT ? (nameOf(players[s]) ?? `seat ${s + 1}`) : undefined;
+                    })(),
+                  }
+                : undefined
+            }
           />
           <BotStatusLine bots={bots} />
           {me !== null && game.phase !== Phase.Ended && game.phase !== Phase.Cancelled && <AlertToggle />}
@@ -177,6 +189,19 @@ export function Table({ id, back }: { id: bigint; back: () => void }) {
       </section>
       <Moments entries={chronicle.data ?? []} me={me} loaded={chronicle.isFetched} />
       {me !== null && <RoleReveal storageKey={`cv:reveal:${GAME}:${id}:${address}`} role={secrets.state.role} />}
+      {secrets.justSeen && (
+        <VisionReveal
+          round={secrets.justSeen.round}
+          shade={secrets.justSeen.shade}
+          who={secrets.justSeen.seat !== NO_SEAT ? players[secrets.justSeen.seat] : undefined}
+          name={
+            secrets.justSeen.seat !== NO_SEAT
+              ? `${nameOf(players[secrets.justSeen.seat]) ?? shortAddr(players[secrets.justSeen.seat])} · seat ${secrets.justSeen.seat + 1}`
+              : "The soul you chose"
+          }
+          onClose={secrets.clearJustSeen}
+        />
+      )}
       <div className="ll-below">
         {(game.phase === Phase.Ended || game.phase === Phase.FinalReveal) && (
           <>
@@ -241,7 +266,58 @@ function useSecrets(id: bigint, me: number | null, game: GameView | undefined) {
       .catch(() => undefined);
   }, [me, game, sdk, unseal]);
 
-  // Oracle visions: we remember which seat was inspected each night (locally), the answer is decrypted from chain.
+  // Oracle visions. The contract writes the encrypted answer in the same transaction as the inspection
+  // and allows only this wallet to read it, so it is decrypted right away (no wait for dawn). Which seat
+  // was inspected is remembered locally; the chain only ever holds the encrypted target.
+  const inspectedSeat = useCallback(
+    (round: number): number | undefined => {
+      try {
+        const v = localStorage.getItem(`${storeKey}:inspect:${round}`);
+        return v !== null ? Number(v) : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+    [storeKey],
+  );
+  const [reading, setReading] = useState<Record<number, "reading" | "error">>({});
+  const [justSeen, setJustSeen] = useState<{ round: number; seat: number; shade: boolean } | null>(null);
+  const inFlight = useRef(new Set<number>());
+
+  const readVision = useCallback(
+    async (round: number, announce = false) => {
+      if (me === null || !client || inFlight.current.has(round)) return;
+      inFlight.current.add(round);
+      setReading((r) => ({ ...r, [round]: "reading" }));
+      const seat = inspectedSeat(round) ?? NO_SEAT;
+      try {
+        // A lagging RPC node may not show the new handle yet right after the transaction.
+        let h = ZERO_HANDLE;
+        for (let i = 0; i < 10 && /^0x0+$/.test(h); i++) {
+          if (i) await sleep(2000);
+          h = (await client.readContract({ address: GAME, abi: GAME_ABI, functionName: "insightHandle", args: [id, round, me] })) as Hex;
+        }
+        if (/^0x0+$/.test(h)) throw new Error("no vision recorded for this night");
+        const out = await userDecrypt(GAME, [h]);
+        const shade = out[h] === true || out[h] === 1n;
+        setState((s) => ({ ...s, visions: { ...s.visions, [round]: { seat, shade } } }));
+        setReading((r) => {
+          const next = { ...r };
+          delete next[round];
+          return next;
+        });
+        if (announce) setJustSeen({ round, seat, shade });
+      } catch (e) {
+        console.error(e);
+        setReading((r) => ({ ...r, [round]: "error" }));
+      } finally {
+        inFlight.current.delete(round);
+      }
+    },
+    [client, id, me, inspectedSeat, userDecrypt],
+  );
+
+  /** Called once the Oracle's inspection is mined: remember the seat and read the answer at once. */
   const rememberInspect = useCallback(
     (round: number, seat: number) => {
       try {
@@ -250,37 +326,29 @@ function useSecrets(id: bigint, me: number | null, game: GameView | undefined) {
         /* storage unavailable */
       }
       setState((s) => ({ ...s, visions: { ...s.visions, [round]: { seat, shade: null } } }));
+      void readVision(round, true);
     },
-    [storeKey],
+    [storeKey, readVision],
   );
 
-  const readVision = useCallback(
-    async (round: number) => {
-      if (me === null || !client) return;
-      let seat = state.visions[round]?.seat;
-      if (seat === undefined) {
-        try {
-          const v = localStorage.getItem(`${storeKey}:inspect:${round}`);
-          if (v !== null) seat = Number(v);
-        } catch {
-          /* ignore */
-        }
-      }
-      const h = (await client.readContract({
-        address: GAME,
-        abi: GAME_ABI,
-        functionName: "insightHandle",
-        args: [id, round, me],
-      })) as Hex;
-      const out = await userDecrypt(GAME, [h]);
-      const v = out[h];
-      setState((s) => ({ ...s, visions: { ...s.visions, [round]: { seat: seat ?? NO_SEAT, shade: v === true || v === 1n } } }));
-    },
-    [client, id, me, state.visions, storeKey, userDecrypt],
-  );
+  // After a reload the Oracle's earlier visions are read again without a click (the permit already exists).
+  const round = game?.round ?? 0;
+  const acted = game !== undefined && me !== null && hasActed(game, me);
+  useEffect(() => {
+    if (state.role !== 2 || me === null) return;
+    for (let n = 1; n <= round; n++) {
+      const done = state.visions[n]?.shade !== null && state.visions[n] !== undefined;
+      const mayExist = n < round || acted || (game?.phase ?? 0) > Phase.Night;
+      // Started after this effect: reading updates state.
+      if (!done && mayExist && !reading[n] && inspectedSeat(n) !== undefined) void Promise.resolve().then(() => readVision(n));
+    }
+  }, [state.role, state.visions, me, round, acted, game?.phase, reading, inspectedSeat, readVision]);
 
-  return { state, unseal, unsealing, error, rememberInspect, readVision };
+  return { state, unseal, unsealing, error, rememberInspect, readVision, reading, justSeen, clearJustSeen: () => setJustSeen(null) };
 }
+
+const ZERO_HANDLE = ("0x" + "0".repeat(64)) as Hex;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // ---------------------------------------------------------------------------------------------
 // Banner
@@ -328,7 +396,7 @@ function SealPanel({
   players: Address[];
   nameOf: (a?: string) => string | undefined;
 }) {
-  const { state, unseal, unsealing, error, readVision } = secrets;
+  const { state, unseal, unsealing, error, readVision, reading } = secrets;
   const role = state.role;
   if (role === null) {
     return (
@@ -352,7 +420,8 @@ function SealPanel({
   }
   const r = ROLES[role];
   const kin = [...Array(game.playerCount).keys()].filter((s) => s !== me && state.mask & (1 << s));
-  const nights = [...Array(game.round).keys()].map((i) => i + 1).filter((n) => n < game.round || game.phase > Phase.NightReveal);
+  // Tonight's vision is listed as soon as it was sealed; earlier nights always.
+  const nights = [...Array(game.round).keys()].map((i) => i + 1).filter((n) => n < game.round || game.phase > Phase.Night || state.visions[n] !== undefined);
   return (
     <div className={`card role-card tone-${roleTone(role)}`}>
       <div className="role-head">
@@ -381,12 +450,16 @@ function SealPanel({
                 <span>Night {n}</span>
                 {v && v.shade !== null ? (
                   <span className={v.shade ? "tone-wax" : "tone-moss"}>
-                    {v.seat !== NO_SEAT ? `seat ${v.seat + 1}: ` : ""}
+                    {v.seat !== NO_SEAT ? `${nameOf(players[v.seat]) ?? `seat ${v.seat + 1}`}: ` : ""}
                     {v.shade ? "a Shade" : "not a Shade"}
                   </span>
+                ) : reading[n] === "reading" ? (
+                  <span className="dim">
+                    <span className="spinner" /> reading the vision…
+                  </span>
                 ) : (
-                  <button className="link" onClick={() => readVision(n)}>
-                    read vision
+                  <button className="link" onClick={() => readVision(n, true)}>
+                    {reading[n] === "error" ? "try again" : "read vision"}
                   </button>
                 )}
               </div>
@@ -419,8 +492,9 @@ function ActionPanel(props: {
   talk: ReturnType<typeof useTableTalk>;
   bots: ReturnType<typeof useBrowserBots>;
   quick: ReturnType<typeof useQuickStage>;
+  vision?: { seat?: number; shade?: boolean | null; reading?: "reading" | "error"; name?: string };
 }) {
-  const { game, me, amAlive, role, selected, setSelected, pending, now, refetch, onSealedVision, revealed, talk, bots, quick } = props;
+  const { game, me, amAlive, role, selected, setSelected, pending, now, refetch, onSealedVision, revealed, talk, bots, quick, vision } = props;
   const { address } = useAccount();
   const tx = useGameTx();
   const { encryptSeat, encryptFee, publicDecrypt } = useFhe();
@@ -574,7 +648,22 @@ function ActionPanel(props: {
           <p className="dim">{me === null ? "You are watching this table." : "You have fallen. Watch the living."}</p>
         ) : acted ? (
           <>
-            <h3>{night ? "Your action is sealed" : "Your ballot is sealed"}</h3>
+            <h3>{night ? (role === 2 ? "Your vision is sealed" : "Your action is sealed") : "Your ballot is sealed"}</h3>
+            {night && role === 2 && vision && (
+              <p className={`vision-now ${vision.shade === true ? "shade" : vision.shade === false ? "clear" : ""}`}>
+                {vision.shade === true || vision.shade === false ? (
+                  <>
+                    <b>{vision.name ?? "That soul"}</b> {vision.shade ? "is a Shade." : "is not a Shade."}
+                  </>
+                ) : vision.reading === "error" ? (
+                  "Your vision could not be read yet. Try again from your role card."
+                ) : (
+                  <>
+                    <span className="spinner" /> Reading your vision{vision.name ? ` of ${vision.name}` : ""}…
+                  </>
+                )}
+              </p>
+            )}
             <p className="dim">
               It sits encrypted onchain. {remaining > 0 ? `Waiting for ${remaining} more.` : "Everyone has acted."}
             </p>

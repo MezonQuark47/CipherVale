@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { EXPLORER } from "../../config";
 import { Phase, ROLES, ROLE_TONE, type ChronicleEntry } from "../../lib/game";
 import { sound } from "../../lib/sound";
-import { RoleEmblem } from "./Avatar";
+import { RoleEmblem, Villager } from "./Avatar";
+import { lookFor } from "./looks";
 
 type Moment = { key: string; kind: "night" | "day" | "death" | "calm" | "dealt" | "end"; title: string; sub: string; role?: number; tx?: string };
 
@@ -96,6 +97,53 @@ export function Moments({ entries, me, loaded }: { entries: ChronicleEntry[]; me
             </a>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** The Oracle's answer, the moment it is decrypted: one seat, Shade or not. */
+export function VisionReveal({
+  round,
+  name,
+  who,
+  shade,
+  onClose,
+}: {
+  round: number;
+  name: string;
+  who?: string;
+  shade: boolean;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    sound.play(shade ? "death" : "reveal");
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, [shade, onClose]);
+  return (
+    <div className="reveal vision-reveal" onClick={onClose}>
+      <div className="reveal-stage" onClick={(e) => e.stopPropagation()}>
+        <div className={`reveal-card quick tone-${shade ? "wax" : "moss"}`}>
+          <p className="eyebrow">Your vision · night {round}</p>
+          {who && (
+            <span className="vision-figure">
+              <Villager look={lookFor(who)} lit={!shade} size={92} />
+            </span>
+          )}
+          <p className="vision-name">{name}</p>
+          <h2>{shade ? "is a Shade" : "is not a Shade"}</h2>
+          <p className="reveal-blurb">
+            {shade
+              ? "You found one of them. Only you know it: convince the village by day without giving yourself away."
+              : "This soul walks in the light. Look elsewhere tomorrow night."}
+          </p>
+          <p className="fine">The contract answered in ciphertext. Only your wallet could decrypt it; nobody else will ever see it.</p>
+          <button className="btn btn-ember" onClick={onClose}>
+            Back to the night
+          </button>
+        </div>
       </div>
     </div>
   );
