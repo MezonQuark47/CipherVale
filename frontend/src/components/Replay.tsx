@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { Address, Hex } from "viem";
 import { useReadContract, usePublicClient } from "wagmi";
 import { EXPLORER, GAME, GAME_ABI } from "../config";
-import { NO_SEAT, ROLES, ROLE_TONE, STEP_LABEL, shortAddr, useFhe, useGameTx, type ChronicleEntry, type GameView } from "../lib/game";
+import { NO_SEAT, ROLES, ROLE_TONE, STEP_LABEL, roleWithArticle, shortAddr, useFhe, useGameTx, type ChronicleEntry, type GameView } from "../lib/game";
 import { RoleEmblem } from "./scene/Avatar";
 
 type Entry = { round: number; seat: number; target: number };
@@ -127,7 +127,7 @@ export function NightReplay(props: {
               <p className="replay-outcome">
                 {death ? (
                   <>
-                    Dawn: <b>{name(death.seat)}</b> fell — a {ROLES[death.role]?.name}.
+                    Dawn: <b>{name(death.seat)}</b> fell — {roleWithArticle(death.role)}.
                   </>
                 ) : (
                   "Dawn: nobody fell."

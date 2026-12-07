@@ -21,6 +21,7 @@ import {
   useFhe,
   useGame,
   readGuard,
+  roleWithArticle,
   useGameTx,
   writeGuard,
   useNow,
@@ -1460,10 +1461,10 @@ function describe(e: ChronicleEntry, me: number | null, nameAt: (seat: number) =
     case "DayVoteSubmitted":
       return { ...base, kind: "quiet", text: `${seat()} cast a sealed ballot.` };
     case "PlayerDied": {
-      const r = ROLES[Number(a.role)]?.name ?? "?";
+      const r = roleWithArticle(Number(a.role));
       return a.atNight
-        ? { ...base, kind: "death", verified: true, text: `${seat()} was taken in the night. They were a ${r}.` }
-        : { ...base, kind: "death", verified: true, text: `The village banished ${seat().toLowerCase()}. They were a ${r}.` };
+        ? { ...base, kind: "death", verified: true, text: `${seat()} was taken in the night. They were ${r}.` }
+        : { ...base, kind: "death", verified: true, text: `The village banished ${seat().toLowerCase()}. They were ${r}.` };
     }
     case "NobodyDied":
       return a.atNight

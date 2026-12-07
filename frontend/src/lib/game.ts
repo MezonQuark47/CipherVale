@@ -53,6 +53,12 @@ export const ROLES = [
   },
 ];
 
+/** "a Villager", "an Oracle". */
+export const roleWithArticle = (role: number) => {
+  const name = ROLES[role]?.name ?? "?";
+  return `${/^[AEIOU]/.test(name) ? "an" : "a"} ${name}`;
+};
+
 /** CSS tone per role id. */
 export const ROLE_TONE = ["bone", "wax", "frost", "moss", "gold"];
 
